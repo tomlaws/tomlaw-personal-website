@@ -19,12 +19,13 @@ const renderer = {
   render(mesh) { draws.push({target, material:mesh.material, autoClear:this.autoClear}); },
 };
 const bloom = new UnrealBloomPass(undefined, .62, .62, .72);
-cacheBloomPass(bloom, camera, () => interval, () => time, () => allowRefresh);
+const invalidateBloom=cacheBloomPass(bloom, camera, () => interval, () => time, () => allowRefresh);
 bloom.setSize(400, 800);
 const input = new WebGLRenderTarget(400, 800), output = input.clone();
 function draw() { draws = []; bloom.render(renderer, output, input, 0, false); return draws.length; }
 assert.equal(draw(), 13, 'First frame retains threshold, ten blur draws, composite and additive blend');
 const glow = bloom.renderTargetsHorizontal[0].texture;
+invalidateBloom();assert.equal(draw(),13,'Reduced-motion changes can refresh retained glow immediately');
 time = 33;
 assert.equal(draw(), 1, 'Intermediate frame blends cached glow onto the live scene');
 assert.equal(draws[0].target, input, 'The current beauty buffer receives the glow');

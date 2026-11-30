@@ -96,7 +96,7 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
     sunShadow.resize(harbourRenderProfile(host.width).shadowResolution);
     lighting.sun.shadow.autoUpdate = false; lighting.sun.shadow.needsUpdate = true;
     const timeLighting = createHarbourTime(scene, world, lighting);
-    portHarbourMaterials(world.root, timeLighting.windowUniform);
+    portHarbourMaterials(world.root, timeLighting.windowUniform, timeLighting.windowUniforms);
     const staticMeshes = staticShadingMeshes(world);
     const glazing = createMobileGlazing(world.root);
     const glint = new T.PointLight('#fff2d2', 40, 30, 1.6);
@@ -149,9 +149,6 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
       timeLighting.set(t); host.setNight(t);
       mirror.setNight(t);
       glint.intensity = T.MathUtils.lerp(40, 5, t);
-      world.materials.warm.emissiveIntensity = T.MathUtils.lerp(.55, 2.4, t);
-      world.materials.teal.emissiveIntensity = T.MathUtils.lerp(.60, 1.3, t);
-      world.materials.pink.emissiveIntensity = T.MathUtils.lerp(.55, 1.5, t);
       scene.fog.color.set('#bedfe9').lerp(new T.Color('#25384e'), t);
       scene.fog.near = T.MathUtils.lerp(70, 16, haze); scene.fog.far = T.MathUtils.lerp(240, 65, haze);
       renderer.toneMappingExposure = T.MathUtils.lerp(.98, .72, t);
@@ -193,7 +190,7 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
       if (renderer.backend.device) await renderer.backend.device.queue.onSubmittedWorkDone();
       checkAlive();
     }
-    const onMotion = () => { motion = !capturing && !temporalQA && !host.reducedMotion; if (!motion) { scrollTarget = scrollAmount = riseTarget = 0; pose(); } reflectionDirty = true; };
+    const onMotion = () => { post.invalidateLighting(); mirror.invalidate(); motion = !capturing && !temporalQA && !host.reducedMotion; if (!motion) { scrollTarget = scrollAmount = riseTarget = 0; pose(); } reflectionDirty = true; };
     const disconnectMotion = host.onMotion(onMotion), disconnectResize = host.onResize(requestResize);
     const disconnect = host.connect({
       setTime,
@@ -244,7 +241,7 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
         if(moving||cameraDirty){
           pose(); reflectionDirty = true;
         }
-        world.animate(time); timeLighting.updateSun(time,motion); lighting.update(); look(); profiler?.mark('animation');
+        world.animate(time); timeLighting.updateSun(time,motion); timeLighting.updateNight(time,motion); lighting.update(); look(); profiler?.mark('animation');
         // Schedule the shared sun atlas before either camera consumes it.
         if (timestamp - lastShadow >= 1000 / 6) { lighting.sun.shadow.needsUpdate = true; lastShadow = timestamp; }
         // Match WebGL's live reflection cadence; camera and lighting changes

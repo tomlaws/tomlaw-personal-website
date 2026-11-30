@@ -93,6 +93,7 @@ export function createNodePostProcessing(renderer, scene, camera, {search = '', 
   }
   return {
     temporalSample,
+    invalidateLighting() { staticShading?.invalidate(); invalidateBloom(); },
     setQuality(profile) {
       if (profile.mobile === quality.mobile) return;
       quality = profile;

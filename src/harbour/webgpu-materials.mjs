@@ -6,7 +6,7 @@ import {
 
 // Preserve the original material objects: lighting/animation keeps updating
 // those objects, and both renderer backends read the same live properties.
-export function portHarbourMaterials(root, nightState) {
+export function portHarbourMaterials(root, nightState, windowStates) {
   prepareNodeAttributes(root);
   const features = new Map();
   root.traverse(object => {
@@ -21,10 +21,10 @@ export function portHarbourMaterials(root, nightState) {
       features.set(material, flags);
     }
   });
-  const night = reference('value', 'float', nightState);
   for (const [material, flags] of features) {
     let emission = materialEmissive;
     if (flags.emission) {
+      const night = reference('value', 'float', windowStates?.get(material)??nightState);
       let diffusion = float(1);
       if (flags.soft) {
         const lightUV = attribute('harbourLightUV', 'vec2');

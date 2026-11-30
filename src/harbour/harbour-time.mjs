@@ -1,20 +1,24 @@
 import * as T from 'three';
 import {WHEEL_LIGHT_COLOUR} from './wheel-uplights.mjs';
 import {TRAM_TRACK_LIGHTS,tramTrackLightPose} from './tram-track-mist.mjs';
+import {createNightLightBreathing,nightLightGroup} from './night-light-breathing.mjs';
 import {cloudSunFactor} from './cloud-sunlight.mjs';
 
 export function createHarbourTime(scene,world,lighting){
   let sunBase=lighting.sun.intensity,solarNight=0;
-  const night={value:0},materials=new Set(),softWindows=new Set();
+  const night={value:0},windowUniforms=new Map(),breathing=createNightLightBreathing();
+  let lastElapsed=0,lastMotion=true;
+  const materials=new Set(),softWindows=new Set();
   world.root.traverse(object=>{if(object.isMesh)for(const material of Array.isArray(object.material)?object.material:[object.material]){
     if(material.isMeshStandardMaterial&&object.geometry.attributes.harbourEmission)materials.add(material);
     if(object.geometry.attributes.harbourLightUV)softWindows.add(material);
   }});
   for(const material of materials){
+    const windowState={value:0};windowUniforms.set(material,windowState);
     const soften=softWindows.has(material);
     const wheelRange=material.userData.wheelUplightRange;
     material.onBeforeCompile=shader=>{
-      shader.uniforms.harbourNight=night;
+      shader.uniforms.harbourNight=windowState;
       shader.vertexShader='attribute vec3 harbourEmission;varying vec3 vHarbourEmission;\n'+shader.vertexShader;
       shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
         vHarbourEmission=harbourEmission;`);
@@ -50,7 +54,8 @@ export function createHarbourTime(scene,world,lighting){
   });
   // The low Jardine House spill burned a bright patch into its base. Keep
   // its circular window emission and the other buildings' existing spill.
-  const windowSpill=(world.root.userData.windowSpillSources??[]).filter(source=>source.buildingName!=='Jardine House').map(({position,colour})=>{
+  const windowSpillSources=(world.root.userData.windowSpillSources??[]).filter(source=>source.buildingName!=='Jardine House');
+  const windowSpill=windowSpillSources.map(({position,colour})=>{
     const light=new T.PointLight(colour,0,2.4,2);light.name='Coloured window spill';light.position.copy(position);scene.add(light);return light;
   });
   const peak=world.buildings.find(building=>building.name==='The Peak Tower');
@@ -105,13 +110,46 @@ export function createHarbourTime(scene,world,lighting){
     return light;
   }));
   const localLights=[...lamps,...windowSpill,peakEntrance,...peakAtrium,...wheelUplights,wheelCabinFill,...trackLights,...tramInteriors];
+  // Shared batches retain their materials. Modulate their existing per-material
+  // night uniform and emission gain, keeping daytime/reflected sky/water steady.
+  const excluded=new Set([world.materials.sea,world.ocean.sides.material,world.ocean.upper.material]);
+  for(const {g} of [...world.cars,...world.boats])g.traverse(object=>{
+    for(const material of Array.isArray(object.material)?object.material:[object.material])if(material)excluded.add(material);
+  });
+  const finishes=new Set();world.root.traverse(object=>{
+    if(object.isMesh)for(const material of Array.isArray(object.material)?object.material:[object.material])if(material)finishes.add(material);
+  });
+  for(const material of finishes){
+    // The warm finish is shared by street lenses and a small ferry trim.
+    // Keep one finish/batch; passenger glazing and vehicle lights stay separate.
+    if(excluded.has(material)&&material!==world.materials.warm)continue;
+    const group=material===world.materials.warm?'street':
+      [world.materials.teal,world.materials.pink].includes(material)?'neon':nightLightGroup(material.name);
+    if(windowUniforms.has(material))breathing.bind(windowUniforms.get(material),'value',group);
+    if(material.emissive?.toArray().some(value=>value>0))breathing.bind(material,'emissiveIntensity',group);
+  }
+  for(const light of lamps)breathing.bind(light,'intensity','street');
+  for(let i=0;i<windowSpill.length;i++){
+    const source=windowSpillSources[i];
+    breathing.bind(windowSpill[i],'intensity',nightLightGroup(source.buildingName));
+  }
+  for(const light of [peakEntrance,...peakAtrium])breathing.bind(light,'intensity','peak');
+  for(const light of [...wheelUplights,wheelCabinFill])breathing.bind(light,'intensity','wheel');
+  for(const light of [...trackLights,...tramInteriors])breathing.bind(light,'intensity','tram');
+  for(const material of wheelMist)breathing.bind(material,'opacity','wheel');
+  for(const material of trackMist)breathing.bind(material,'opacity','tram');
   const waterBase=world.materials.sea.emissiveIntensity;
   const waterMaterials=[world.materials.sea,world.ocean.sides.material,world.ocean.upper.material];
   const waterDayColours=waterMaterials.map(material=>material.color.clone());
   const waterNightColours=['#35677c','#35677c','#528fa7'].map(colour=>new T.Color(colour));
   function set(amount){
+    breathing.restore();
     const t=T.MathUtils.clamp(amount,0,1),dusk=Math.sin(t*Math.PI);
     const windows=T.MathUtils.smoothstep(t,.30,.85);night.value=windows;
+    for(const state of windowUniforms.values())state.value=windows;
+    world.materials.warm.emissiveIntensity=T.MathUtils.lerp(.55,2.4,t);
+    world.materials.teal.emissiveIntensity=T.MathUtils.lerp(.60,1.3,t);
+    world.materials.pink.emissiveIntensity=T.MathUtils.lerp(.55,1.5,t);
     lighting.sky.intensity=T.MathUtils.lerp(1.05,.23,t);
     lighting.sky.color.set('#e4f1f4').lerp(new T.Color('#647dab'),t);
     lighting.sky.groundColor.set('#cdbb97').lerp(new T.Color('#31384c'),t);
@@ -148,11 +186,13 @@ export function createHarbourTime(scene,world,lighting){
     world.materials.peakFascia.emissiveIntensity=0;
     world.materials.sea.emissiveIntensity=waterBase*(1-t*.8);
     waterMaterials.forEach((material,index)=>material.color.copy(waterDayColours[index]).lerp(waterNightColours[index],t));
+    breathing.capture(t);breathing.update(lastElapsed,lastMotion);
   }
   function updateSun(elapsed,motion=true){
     const factor=cloudSunFactor(elapsed,solarNight,motion);
     lighting.sun.intensity=sunBase*factor;
     return factor;
   }
-  return {set,updateSun,windowUniform:night,lamps,wheelUplights,wheelCabinFill,tramInteriors,trackLights};
+  function updateNight(elapsed,motion=true){lastElapsed=elapsed;lastMotion=motion;breathing.update(elapsed,motion);}
+  return {set,updateSun,updateNight,windowUniform:night,windowUniforms,lamps,wheelUplights,wheelCabinFill,tramInteriors,trackLights};
 }

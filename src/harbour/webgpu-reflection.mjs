@@ -79,6 +79,7 @@ export function createNodeWaterReflection(renderer, scene, camera, world, clippe
   }
   return {
     mesh, update, updateSky: sky.set,
+    invalidate() { staticShading?.invalidate(); },
     setResolution(resolution) { target.setSize(resolution, resolution); },
     setNight(t) {
       staticShading?.invalidate();

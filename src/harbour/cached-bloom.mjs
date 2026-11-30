@@ -34,4 +34,5 @@ export function cacheBloomPass(pass, camera, interval, now = () => performance.n
       pass._fsQuad.render(renderer);
     } finally { renderer.autoClear = autoClear; }
   };
+  return () => { valid=false; };
 }

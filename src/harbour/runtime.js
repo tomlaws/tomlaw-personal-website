@@ -241,7 +241,7 @@ const beauty = new RenderPass(scene, camera);
 composer.addPass(beauty);
 const bloom = new UnrealBloomPass(new T.Vector2(host.width, host.height), .62, .62, .72);
 scaleEffectResolution(bloom, () => harbourRenderProfile(host.width).bloomScale);
-cacheBloomPass(bloom, camera,
+const invalidateBloom=cacheBloomPass(bloom, camera,
   () => 1000 / (scrolling ? 10 : 15),
   () => performance.now(), () => !reflectionUpdated);
 if(!cyberpunkRoute){
@@ -410,9 +410,6 @@ function setTimeOfDay(value) {
   timeLighting.set(t);
   harbourMirror.setNight(t);
   harbourGlint.intensity=T.MathUtils.lerp(40,5,t);
-  world.materials.warm.emissiveIntensity=T.MathUtils.lerp(.55,2.4,t);
-  world.materials.teal.emissiveIntensity=T.MathUtils.lerp(.60,1.3,t);
-  world.materials.pink.emissiveIntensity=T.MathUtils.lerp(.55,1.5,t);
   const haze=T.MathUtils.smoothstep(t,.35,.95);
   // Humid harbour air softens the far skyline more than the near waterfront.
   // Reuse material fog and bloom, avoiding extra volumetric render passes.
@@ -458,6 +455,7 @@ let reflectionReady=false;
 const updateReflection = createReflectionSchedule();
 let motionEnabled = !capturing&&!host.reducedMotion;
 const disconnectMotion = host.onMotion(() => {
+  staticShading.invalidate();harbourMirror.invalidate();invalidateBloom();
   motionEnabled = !capturing&&!host.reducedMotion;
   if (!motionEnabled) {
     scrollTarget = scrollAmount = riseTarget = 0;
@@ -529,6 +527,7 @@ renderer.setAnimationLoop(timestamp => {
   }
   world.animate(state.time);
   timeLighting.updateSun(state.time,motionEnabled);
+  timeLighting.updateNight(state.time,motionEnabled);
   lighting.update();
   controls.update();
   profiler?.mark('animation');
