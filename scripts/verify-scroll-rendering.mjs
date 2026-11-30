@@ -53,7 +53,7 @@ for (const property of ['strength', 'radius', 'threshold']) {
 time++; bloom.bloomTintColors[0].x += .1; assert.equal(draw(), 13);
 time++; bloom.setSize(430, 900); assert.equal(draw(), 13, 'Resizing invalidates cached targets');
 assert.equal(bloom.renderTargetsHorizontal.length, 5, 'Every original blur level is retained');
-interval = 0; time++; assert.equal(draw(), 13); time++; assert.equal(draw(), 13, 'Desktop keeps every bloom update');
+interval = 0; time++; assert.equal(draw(), 13); time++; assert.equal(draw(), 13, 'An explicitly uncached pass keeps every bloom update');
 interval = 1000 / 15;
 const render = renderer.render;
 renderer.render = () => { throw Error('Fixture draw failed'); };

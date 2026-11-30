@@ -5,6 +5,7 @@
 - Reuse renderer modules directly. Keep expensive parsing and rendering in workers where supported; load main-thread recovery only when needed. Avoid unnecessary document/layer boundaries and assess their compositing cost on mobile Safari before introducing them.
 - Preserve sharp resolution, continuous animation during scrolling and the moving ferry's live water reflection. Distinguish renderer throughput from native page-scroll presentation when reporting performance; simulator RAF averages do not prove physical-device smoothness.
 - Keep development in the background. Do not open browser windows or the Simulator app. Headless simulator checks are allowed.
+- Share static-shading/reflection reuse, cached bloom and bounded worker submissions across desktop and mobile. Keep visual quality settings separate from these workload savings; validate both viewport paths after performance changes.
 - Run the page-integration architecture guard and lifecycle/fallback checks for integration changes. These rules apply to recovery paths as well as normal startup.
 
 # City asset workflow

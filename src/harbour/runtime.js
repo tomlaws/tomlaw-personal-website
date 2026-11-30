@@ -219,7 +219,7 @@ const harbourMirror = createWaterReflection(renderer, scene, camera, {
   level: world.ocean.level, size: world.worldSize, center: world.worldCenter,
   resolution: harbourRenderProfile(host.width).reflectionResolution,
   waterColor: '#5fb6d6', sky: () => skyDome(activeSky),
-  staticMeshes, cacheEnabled:()=>harbourRenderProfile(host.width).mobile,
+  staticMeshes, cacheEnabled:()=>true,
 });
 harbourMirror.mesh.visible = false;
 const nightDistrict = null;
@@ -242,8 +242,8 @@ composer.addPass(beauty);
 const bloom = new UnrealBloomPass(new T.Vector2(host.width, host.height), .62, .62, .72);
 scaleEffectResolution(bloom, () => harbourRenderProfile(host.width).bloomScale);
 cacheBloomPass(bloom, camera,
-  () => harbourRenderProfile(host.width).mobile ? 1000 / (scrolling ? 10 : 15) : 0,
-  () => performance.now(), () => !harbourRenderProfile(host.width).mobile || !reflectionUpdated);
+  () => 1000 / (scrolling ? 10 : 15),
+  () => performance.now(), () => !reflectionUpdated);
 if(!cyberpunkRoute){
     // Use the same emitting-channel threshold for every window colour, without
     // hue-specific amplification of the resulting halo.
@@ -277,7 +277,6 @@ composer.addPass(bloom);
 preserveBloomCoverage(bloom);
 const atmosphere = createPortfolioOutput();
 const staticShading = createStaticShadingCache(scene,camera,staticMeshes,{
-  enabled:()=>harbourRenderProfile(host.width).mobile,
   canCapture:()=>!renderer.shadowMap.needsUpdate,
   canRefresh:()=>!reflectionUpdated,
 });
@@ -482,9 +481,9 @@ const frameQueue=createGpuFrameQueue(gl);
 const profilingUncapped=profiler&&new URLSearchParams(host.search).get('profile')!=='idle';
 renderer.setAnimationLoop(timestamp => {
   try {
-  // Mobile worker fences include a cross-process round trip. Overlap at most
-  // two frames at the 30 Hz cap; main-thread/desktop rendering stays serial.
-  const pipelined=host.thread==='worker'&&harbourRenderProfile(host.width).mobile;
+  // Worker fences include a cross-process round trip on desktop as well.
+  // Bound submissions to two at the 30 Hz cap; main-thread recovery stays serial.
+  const pipelined=host.thread==='worker';
   for(const frame of frameQueue.poll()){
     profiler?.end(frame.timestamp,{...frame.stats,cpuMs:frame.cpuMs,completeMs:frame.completed-frame.started,gpuMs:frame.gpuMs});
     if(Number.isFinite(frame.gpuMs))lastGpuMs=frame.gpuMs;

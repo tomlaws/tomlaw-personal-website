@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "file": "harbour-world-3fb8fc2bd799.bin.gz",
-  "brotliFile": "harbour-world-3fb8fc2bd799.bin.br",
-  "sourceHash": "4bcb3ab7cf802c00ea052678c687ae840e18b5072b790afd6dd22087786e9de0",
-  "sha256": "3fb8fc2bd799243d6429e24dcacdd271a86023b35510cf49f350b43b2d78f594"
+  "file": "harbour-world-deb31a5d9b2b.bin.gz",
+  "brotliFile": "harbour-world-deb31a5d9b2b.bin.br",
+  "sourceHash": "fba38b5fb207cf0b2b6c2b9bfbf0817e2bafa01868a1a81f8d33ae673b4f98c4",
+  "sha256": "deb31a5d9b2b4ece33aad925b2c53989371451c3bab2de052869469304a5e66b"
 }

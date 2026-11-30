@@ -12,7 +12,7 @@ export function staticShadingMeshes(world) {
   world.root.traverse(object => {
     if (!object.isMesh || object.isInstancedMesh || Array.isArray(object.material)) return;
     const material = object.material;
-    if (!material || !material.visible || material.transparent || !material.depthWrite || !material.depthTest || material.alphaTest || material.polygonOffset
+    if (!material || !material.visible || material.transparent || material.transmission > 0 || !material.depthWrite || !material.depthTest || material.alphaTest || material.polygonOffset
       || material.side !== FrontSide || material.depthFunc !== LessEqualDepth || !material.colorWrite) return;
     for (let parent = object; parent; parent = parent.parent) if (!parent.visible || dynamic.has(parent)) return;
     meshes.add(object);
@@ -54,7 +54,9 @@ export function createStaticShadingCache(scene, camera, meshes, {
   now = () => performance.now(), interval = 100,
 } = {}) {
   scene.updateMatrixWorld(true);
-  const target = new WebGLRenderTarget(1, 1, {type:HalfFloatType, samples:2, resolveDepthBuffer:false,
+  // Reuse the ordinary view's MSAA/depth buffer when capturing. Retain only
+  // its resolved colour, avoiding a second large MSAA/depth allocation.
+  const target = new WebGLRenderTarget(1, 1, {type:HalfFloatType, depthBuffer:false,
     minFilter:NearestFilter, magFilter:NearestFilter});
   const material = new ShaderMaterial({
     uniforms:{tShading:{value:target.texture},uSize:{value:new Vector2(1, 1)}},
@@ -84,8 +86,7 @@ export function createStaticShadingCache(scene, camera, meshes, {
     render(renderer, destination) {
       cache.refreshed = false;
       if (disposed || !cache.enabled || !enabled() || !meshes.size) return false;
-      if (target.width !== destination.width || target.height !== destination.height || target.samples !== destination.samples) {
-        if (target.samples !== destination.samples) { target.samples = destination.samples; target.dispose(); }
+      if (target.width !== destination.width || target.height !== destination.height) {
         target.setSize(destination.width, destination.height);
         material.uniforms.uSize.value.set(target.width, target.height); valid = false;
       }
@@ -100,8 +101,10 @@ export function createStaticShadingCache(scene, camera, meshes, {
         if (refresh) {
           const live = [];
           scene.traverse(object => { if (object.isMesh && !meshes.has(object)) live.push([object, false]); });
-          scene.background = null; renderer.setRenderTarget(target);
+          scene.background = null; renderer.setRenderTarget(destination);
           withVisibility(live, () => renderer.render(scene, camera));
+          renderer.initRenderTarget(target);
+          renderer.copyTextureToTexture(destination.texture,target.texture);
           valid = true; refreshed = time; view.copy(camera.matrixWorld); projection.copy(camera.projectionMatrix); cache.refreshed = true;
         }
         scene.background = background; renderer.setRenderTarget(destination);
