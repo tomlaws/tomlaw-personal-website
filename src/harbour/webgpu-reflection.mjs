@@ -1,13 +1,16 @@
 import * as T from 'three/webgpu';
 import { Fn, uniform, positionWorld, vec4, vec3, color, texture, dot, any, lessThan, greaterThan, If, Discard } from 'three/tsl';
+import { createNodeStaticShading } from './webgpu-static-shading.mjs';
 import { createNodeSky, DAY_SKY } from './webgpu-sky.mjs';
 
 // The same complete-water orthographic capture as WebGL, implemented with node
 // materials and a scene-graph clipping group instead of GLSL/global clipping.
-export function createNodeWaterReflection(renderer, scene, camera, world, clippedWorld, {resolution = 1024} = {}) {
+export function createNodeWaterReflection(renderer, scene, camera, world, clippedWorld, {resolution = 1024, staticMeshes, canCapture} = {}) {
   const level = world.ocean.level, size = world.worldSize, center = world.worldCenter;
   const target = new T.RenderTarget(resolution, resolution, { type: T.HalfFloatType });
   const virtualCamera = new T.OrthographicCamera();
+  const staticShading = staticMeshes ? createNodeStaticShading(scene, virtualCamera, staticMeshes,
+    {parent:clippedWorld, interval:250, canCapture}) : null;
   const projection = new T.Matrix4(), projectionNode = uniform(projection);
   const waterColour = uniform(new T.Color('#5fb6d6'));
   const reflectionAverage = uniform(.52), reflectionChroma = uniform(.54);
@@ -62,30 +65,34 @@ export function createNodeWaterReflection(renderer, scene, camera, world, clippe
     const previous = renderer.getRenderTarget(), background = scene.background;
     scene.background = null; scene.add(sky.mesh); mesh.visible = false;
     clippedWorld.clippingPlanes[0].constant = -level;
-    try { return callback(); } finally {
+    const restore = () => {
       renderer.setRenderTarget(previous); scene.background = background; scene.remove(sky.mesh);
       mesh.visible = true; clippedWorld.clippingPlanes[0].constant = mainClip;
-    }
+    };
+    try { const result = callback(); if (result?.then) return result.finally(restore); restore(); return result; }
+    catch (error) { restore(); throw error; }
   }
   function update() {
     prepareCamera();
-    duringReflection(() => { renderer.setRenderTarget(target); renderer.render(scene, virtualCamera); });
+    duringReflection(() => { renderer.setRenderTarget(target); if (!staticShading?.render(renderer, target)) renderer.render(scene, virtualCamera); });
   }
   return {
     mesh, update, updateSky: sky.set,
     setResolution(resolution) { target.setSize(resolution, resolution); },
     setNight(t) {
+      staticShading?.invalidate();
       waterColour.value.set('#5fb6d6').lerp(new T.Color('#397b9b'), t);
       reflectionAverage.value=T.MathUtils.lerp(.52,.12,t);
       reflectionChroma.value=T.MathUtils.lerp(.54,.252,t);
     },
     async compile() {
       prepareCamera();
-      await duringReflection(()=>{
+      await duringReflection(async()=>{
         renderer.setRenderTarget(target);
-        return renderer.compileAsync(scene,virtualCamera);
+        await renderer.compileAsync(scene,virtualCamera);
+        await staticShading?.compile(renderer);
       });
     },
-    dispose() { target.dispose(); mesh.geometry.dispose(); material.dispose(); sky.dispose(); scene.remove(mesh); },
+    dispose() { staticShading?.dispose(); target.dispose(); mesh.geometry.dispose(); material.dispose(); sky.dispose(); scene.remove(mesh); },
   };
 }

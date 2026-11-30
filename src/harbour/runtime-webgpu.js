@@ -8,7 +8,7 @@ import { createHarbourTime } from './harbour-time.mjs';
 import { createRenderProfiler } from './render-profiler.mjs';
 import { harbourTheme } from '../harbour-theme.mjs';
 import { portfolioCameraPose, keepMobileMapVisible, fitScrollFrame, smoothScroll } from './portfolio-camera.mjs';
-import { createAdaptiveRenderQuality, harbourRenderProfile, setSunShadowResolution } from './render-quality.mjs';
+import { createAdaptiveRenderQuality, harbourRenderProfile } from './render-quality.mjs';
 import { portHarbourMaterials } from './webgpu-materials.mjs';
 import { createNodeEnvironment, mixedSky } from './webgpu-sky.mjs';
 import { createNodeWaterReflection } from './webgpu-reflection.mjs';
@@ -19,6 +19,9 @@ import { animationDelta, nextBackgroundFrame, createReflectionSchedule, backgrou
 import { warmScenePipelines } from './startup-work.mjs';
 import { CompactLighting } from './compact-lighting.mjs';
 import { createFrameResize, resizeWebGpuBuffer } from './frame-resize.mjs';
+import { staticShadingMeshes } from './static-shading-cache.mjs';
+import { createNodeSunShadow } from './webgpu-shadow.mjs';
+import { createWebGpuFrameQueue } from './webgpu-frame-queue.mjs';
 import { createMobileGlazing } from './mobile-glazing.mjs';
 import { applyEmbeddedView } from './embedded-viewport.mjs';
 
@@ -89,17 +92,22 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
     checkAlive();
     const clippedWorld = new T.ClippingGroup(); clippedWorld.add(world.root); scene.add(clippedWorld);
     const lighting = createCoastalLighting(scene, world);
-    setSunShadowResolution(lighting.sun, harbourRenderProfile(host.width).shadowResolution);
+    const sunShadow = createNodeSunShadow(lighting);
+    sunShadow.resize(harbourRenderProfile(host.width).shadowResolution);
     lighting.sun.shadow.autoUpdate = false; lighting.sun.shadow.needsUpdate = true;
     const timeLighting = createHarbourTime(scene, world, lighting);
     portHarbourMaterials(world.root, timeLighting.windowUniform);
+    const staticMeshes = staticShadingMeshes(world);
     const glazing = createMobileGlazing(world.root);
     const glint = new T.PointLight('#fff2d2', 40, 30, 1.6);
     glint.position.set(-1.5, 2.4, 11); scene.add(glint);
+    let reflectionUpdated = false;
+    const canCapture = () => !lighting.sun.shadow.needsUpdate;
     const mirror = createNodeWaterReflection(renderer, scene, camera, world, clippedWorld,
-      {resolution:harbourRenderProfile(host.width).reflectionResolution});
+      {resolution:harbourRenderProfile(host.width).reflectionResolution, staticMeshes, canCapture});
     const post = createNodePostProcessing(renderer, scene, camera,
-      {search:host.search, profile:harbourRenderProfile(host.width)});
+      {search:host.search, profile:harbourRenderProfile(host.width), staticMeshes,
+        cacheOptions:{parent:clippedWorld, canCapture, canRefresh:()=>!reflectionUpdated}});
     let scrollTarget = 0, scrollAmount = 0, riseTarget=0, portfolioFrame, cameraDirty=false, reflectionDirty = true;
     let active = true, scrolling = false, motion = !capturing && !temporalQA && !host.reducedMotion;
     let time = 0, previousFrame, nextFrameAt = -Infinity, lastShadow = -Infinity, lastNight;
@@ -114,7 +122,7 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
     function resize() {
       const profile = harbourRenderProfile(host.width);
       glazing.setWidth(host.width);
-      setSunShadowResolution(lighting.sun, profile.shadowResolution);
+      sunShadow.resize(profile.shadowResolution);
       mirror.setResolution(profile.reflectionResolution);
       post.setQuality(profile);
       const bufferResized = resizeWebGpuBuffer(renderer, host.width, host.height, ratio());
@@ -194,11 +202,11 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
     let disposed = false;
     cleanup = () => {
       if (disposed) return; disposed = true;
-      renderer.setAnimationLoop(null); disconnectResize(); disconnectMotion();
+      renderer.setAnimationLoop(null); frameQueue.dispose(); disconnectResize(); disconnectMotion();
       validationDevice?.removeEventListener('uncapturederror', onGPUError);
       disconnectDispose();
       disconnect();
-      post.dispose(); mirror.dispose(); environment.dispose(); renderer.dispose();
+      post.dispose(); mirror.dispose(); sunShadow.dispose(); environment.dispose(); renderer.dispose();
       renderer.backend.device?.destroy();
     };
     let failed = false;
@@ -206,9 +214,16 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
     function onGPUError(event) { event.preventDefault(); fail(new Error(`WebGPU rendering failed: ${event.error.message}`)); }
     validationDevice?.addEventListener('uncapturederror', onGPUError);
     renderer.onDeviceLost = info => fail(new Error(`WebGPU device lost: ${info.message}`));
+    const frameQueue = createWebGpuFrameQueue(renderer.backend.device.queue, {
+      capacity:host.thread === 'worker' ? 2 : 1, onError:fail,
+      onComplete(frame) {
+        quality.observe(frame.frameMs, frame.submissionMs, frame.completed-frame.started);
+        profiler?.end(frame.timestamp,{cpuMs:frame.submissionMs,completeMs:frame.completed-frame.started,...frame.stats});
+      },
+    });
     let framePending = false, qaFrame = 0;
     renderer.setAnimationLoop(async timestamp => {
-      if (framePending) return;
+      if (framePending || frameQueue.full) return;
       if (failed || host.hidden || (!active && !reflectionDirty && Math.abs(scrollAmount-scrollTarget)<=.0001)) { previousFrame = undefined; return; }
       if (!motion && !reflectionDirty && !temporalQA) { previousFrame = undefined; return; }
       if (temporalQA && qaFrame >= 16) return;
@@ -233,19 +248,18 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
         // still refresh immediately. City animation advances on every frame.
         const updateMirror = temporalQA ? qaFrame % 2 === 0 :
           updateReflection(host.width, reflectionDirty, timestamp, motion);
+        reflectionUpdated = updateMirror;
         if (updateMirror) {
           mirror.update(); reflectionDirty = false;
         }
         profiler?.mark('reflection');
         post.render(); profiler?.mark('mainAndEffects');
         const submissionMs = performance.now() - started;
-        if (renderer.backend.device) await renderer.backend.device.queue.onSubmittedWorkDone();
-        const completedAt = performance.now(), completeMs = completedAt - started;
-        quality.observe(frameMs, submissionMs, completeMs);
-        profiler?.end(timestamp,{cpuMs:submissionMs,completeMs});
+        const submittedAt = performance.now();
+        frameQueue.submit({started,timestamp,frameMs,submissionMs,stats:profiler?.snapshot()});
         // Reserve additional compositor headroom during phone scrolling.
         const budget = backgroundFrameBudget(host.width, scrolling);
-        nextFrameAt = nextBackgroundFrame(nextFrameAt, started, completedAt, budget.fps, budget.duty);
+        nextFrameAt = nextBackgroundFrame(nextFrameAt, started, submittedAt, budget.fps, budget.duty);
         if (temporalQA) host.diagnostic('temporal-qa', { frame: qaFrame++, mirror: updateMirror, ...await post.temporalSample() });
       } catch (error) { fail(error); }
       finally { framePending = false; }

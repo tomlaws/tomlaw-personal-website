@@ -1,4 +1,4 @@
-import { Float32BufferAttribute } from 'three';
+import { Float32BufferAttribute, InstancedBufferAttribute } from 'three';
 import {
   attribute, reference, materialColor, materialEmissive, positionLocal,
   vec3, float, min, mix, smoothstep, length, step, positionWorld,
@@ -7,6 +7,7 @@ import {
 // Preserve the original material objects: lighting/animation keeps updating
 // those objects, and both renderer backends read the same live properties.
 export function portHarbourMaterials(root, nightState) {
+  prepareNodeAttributes(root);
   const features = new Map();
   root.traverse(object => {
     if (!object.isMesh) return;
@@ -70,4 +71,28 @@ export function portHarbourMaterials(root, nightState) {
     }
   });
   return features;
+}
+
+// WebGPU requires aligned strides and has no scalar uint8/float16 format. Decode packed
+// attributes through their accessors, retaining normalized/half-float values.
+// Keep the compact prepared download and expand only the native GPU path.
+export function prepareNodeAttributes(root) {
+  const visited = new Set();
+  root.traverse(object => {
+    const geometry = object.geometry;
+    if (!geometry || visited.has(geometry)) return;
+    visited.add(geometry);
+    for (const [name, attribute] of Object.entries(geometry.attributes)) {
+      if (attribute.array instanceof Float32Array) continue;
+      const bytes = attribute.array.BYTES_PER_ELEMENT;
+      if ((attribute.itemSize * bytes) % 4 === 0 && !(attribute.itemSize === 1 && (bytes < 4 || attribute.normalized))) continue;
+      const getters = ['getX','getY','getZ','getW'];
+      const values = Float32Array.from({length:attribute.count * attribute.itemSize}, (_, i) =>
+        attribute[getters[i % attribute.itemSize]](Math.floor(i / attribute.itemSize)));
+      const decoded = attribute.isInstancedBufferAttribute
+        ? new InstancedBufferAttribute(values, attribute.itemSize, false, attribute.meshPerAttribute)
+        : new Float32BufferAttribute(values, attribute.itemSize);
+      geometry.setAttribute(name, decoded);
+    }
+  });
 }

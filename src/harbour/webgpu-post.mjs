@@ -6,10 +6,12 @@ import { denoise } from 'three/addons/tsl/display/DenoiseNode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { createTemporalSampler } from './webgpu-temporal-qa.mjs';
 import { cacheViewPass } from './cached-view-pass.mjs';
+import { createNodeStaticShading } from './webgpu-static-shading.mjs';
 import { harbourRenderProfile, scaleEffectResolution } from './render-quality.mjs';
 
-export function createNodePostProcessing(renderer, scene, camera, {search = '', profile = harbourRenderProfile(0)} = {}) {
+export function createNodePostProcessing(renderer, scene, camera, {search = '', profile = harbourRenderProfile(0), staticMeshes, cacheOptions} = {}) {
   let quality = profile;
+  const staticShading = staticMeshes ? createNodeStaticShading(scene, camera, staticMeshes, cacheOptions) : null;
   const post = new T.PostProcessing(renderer);
   // Sampleable depth is needed by GTAO and composition. Use a single-sample
   // G-buffer, then apply FXAA to the finished image instead of MSAA depth.
@@ -100,7 +102,7 @@ export function createNodePostProcessing(renderer, scene, camera, {search = '', 
     },
     async compileScene(){
       const restore=beginBeauty();
-      try{await renderer.compileAsync(scene,camera);}finally{restore();}
+      try{await renderer.compileAsync(scene,camera);await staticShading?.compile(renderer);}finally{restore();}
       invalidateAO();invalidateDenoise();invalidateBloom();
     },
     async compileEffects(){
@@ -136,10 +138,11 @@ export function createNodePostProcessing(renderer, scene, camera, {search = '', 
     },
     render() {
       const restore = beginBeauty();
-      try { renderer.render(scene, camera); } finally { restore(); }
+      try { if (!staticShading?.render(renderer, target)) renderer.render(scene, camera); } finally { restore(); }
       post.render();
     },
     setTime(amount) {
+      staticShading?.invalidate();
       invalidateAO(); invalidateDenoise(); invalidateBloom();
       const haze = T.MathUtils.smoothstep(amount, .35, .95);
       glow.strength.value = T.MathUtils.lerp(.12, .62, amount);
@@ -149,7 +152,7 @@ export function createNodePostProcessing(renderer, scene, camera, {search = '', 
     },
     setBackground(css) { background.value.set(css).convertLinearToSRGB(); },
     dispose() {
-      beauty.dispose(); occlusion.dispose(); softenedAO.dispose(); glow.dispose();
+      staticShading?.dispose(); beauty.dispose(); occlusion.dispose(); softenedAO.dispose(); glow.dispose();
       antialiasing.textureNode.renderTarget.dispose();
       antialiasing.textureNode._quadMesh.material.dispose();
       post.dispose();
