@@ -10,7 +10,7 @@ const scene=new Scene(),clip=new ClippingGroup(),root=new Group();scene.add(clip
 const fixed=new Mesh(new BoxGeometry(),new MeshStandardMaterial()),moving=fixed.clone();root.add(fixed,moving);
 const camera=new OrthographicCamera(-2,2,2,-2,.1,10);camera.position.z=5;camera.updateMatrixWorld(true);
 const destination=new RenderTarget(40,60);let time=0,target,copies=0,draws=[],allow=true;
-const renderer={autoClear:false,clear(colour,depth,stencil){assert.equal(colour,true);assert.equal(depth,false);assert.equal(stencil,false);assert.equal(target.depthBuffer,false,'Cache storage allocates no duplicate depth attachment');},setRenderTarget(t){target=t;},copyTextureToTexture(from,to){
+const renderer={autoClear:false,getRenderTarget(){return target??null;},clear(colour,depth,stencil){assert.equal(colour,true);assert.equal(depth,false);assert.equal(stencil,false);assert.equal(target.depthBuffer,false,'Cache storage allocates no duplicate depth attachment');},setRenderTarget(t){target=t;},copyTextureToTexture(from,to){
  assert.equal(from,destination.texture);assert.notEqual(from,to);copies++;
 },render(){const visible=[];scene.traverseVisible(o=>{if(o.isMesh)visible.push(o);});draws.push(visible);},
  async compileAsync(){assert.equal(fixed.visible,false);await Promise.resolve();assert.equal(fixed.visible,false,'Keep proxy visibility scoped across asynchronous compilation');}};

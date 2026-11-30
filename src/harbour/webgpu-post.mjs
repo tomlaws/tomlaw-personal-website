@@ -1,3 +1,4 @@
+import { compileWebGPUView } from './startup-work.mjs';
 import * as T from 'three/webgpu';
 import { Fn, texture, uniform, vec4, vec3, float, max, mix, exp, smoothstep, renderOutput } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
@@ -102,7 +103,7 @@ export function createNodePostProcessing(renderer, scene, camera, {search = '', 
     },
     async compileScene(){
       const restore=beginBeauty();
-      try{await renderer.compileAsync(scene,camera);await staticShading?.compile(renderer);}finally{restore();}
+      try{await compileWebGPUView(renderer,scene,camera);await staticShading?.compile(renderer);}finally{restore();}
       invalidateAO();invalidateDenoise();invalidateBloom();
     },
     async compileEffects(){
@@ -122,12 +123,12 @@ export function createNodePostProcessing(renderer, scene, camera, {search = '', 
       try{
         post._update();
         renderer.toneMapping=T.NoToneMapping;renderer.outputColorSpace=T.LinearSRGBColorSpace;
-        await renderer.compileAsync(post._quadMesh,post._quadMesh.camera);
+        await compileWebGPUView(renderer,post._quadMesh,post._quadMesh.camera);
         for(let index=0;index<jobs.length;index++){
           const {quad,camera,target}=jobs[index];renderer.setRenderTarget(target);
           renderer.depth=target?target.depthBuffer:depthEnabled;
           renderer.stencil=target?target.stencilBuffer:stencilEnabled;
-          await renderer.compileAsync(quad,camera);
+          await compileWebGPUView(renderer,quad,camera);
         }
       }finally{
         renderer.render=draw;renderer.setRenderTarget(originalTarget);

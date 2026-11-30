@@ -5,8 +5,8 @@ import {gunzipSync} from 'node:zlib';
 import {Scene,OrthographicCamera,Color,DataUtils,WebGLRenderTarget,HalfFloatType} from 'three';
 import {readEnvironmentResponse} from '../src/harbour/environment-data.mjs';
 import {orientWebGLLighting,encodePreparedLighting,decodePreparedLighting,readPreparedLighting,
-  loadPreparedLighting} from '../src/harbour/prepared-lighting.mjs';
-import {compileWebGLView} from '../src/harbour/startup-work.mjs';
+  loadPreparedLighting,loadPreparedNodeLighting} from '../src/harbour/prepared-lighting.mjs';
+import {compileWebGLView,compileWebGPUView} from '../src/harbour/startup-work.mjs';
 import {createWaterReflection} from '../src/harbour/water-reflection.mjs';
 import {loadPreparedData} from '../src/harbour/prepared-data.mjs';
 import {readSceneData} from '../src/harbour/scene-codec.mjs';
@@ -36,6 +36,9 @@ for(const body of [packed,raw]){
 await assert.rejects(readPreparedLighting(new Response('',{status:503})),/503/);
 assert.throws(()=>decodePreparedLighting(new ArrayBuffer(3)),/Incomplete/);
 assert.throws(()=>decodePreparedLighting(raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength-4)),/Invalid/);
+const nativeEntries=await loadPreparedNodeLighting('https://assets.example/lighting',async(url,options)=>{assert.ok(options.signal instanceof AbortSignal);return new Response(packed);});
+for(let i=0;i<2;i++)assert.deepEqual(nativeEntries[i],original[i],'The shared preloaded asset restores every native HDR texel and its original metadata');
+await assert.rejects(loadPreparedNodeLighting('https://assets.example/missing',async()=>new Response('',{status:404})),/404/);
 const textures=await loadPreparedLighting('https://assets.example/lighting',async(url,options)=>{
   assert.ok(options.signal instanceof AbortSignal);return new Response(packed);
 });
@@ -74,6 +77,24 @@ await assert.rejects(mirror.compile(),/Driver preparation failed/);
 assert.equal(renderer.clippingPlanes,planes);assert.equal(target,previous);
 assert.equal(mirror.mesh.visible,false);
 mirror.dispose();mainTarget.dispose();
+
+// Native compilation must visit materials even when Three retains a previous
+// camera's frustum. Runtime culling and HDR/depth flags restore on all outcomes.
+const gpuScene=new Scene(),gpuObject=new Scene(),gpuAlreadyUnculled=new Scene();
+gpuObject.frustumCulled=true;gpuAlreadyUnculled.frustumCulled=false;gpuScene.add(gpuObject,gpuAlreadyUnculled);
+let finishGPU;const gpuTarget={depthBuffer:false,stencilBuffer:false};
+const gpuRenderer={depth:true,stencil:true,getRenderTarget:()=>gpuTarget,compileAsync:async()=>{
+  assert.equal(gpuObject.frustumCulled,false);assert.equal(gpuAlreadyUnculled.frustumCulled,false);
+  assert.equal(gpuRenderer.depth,false);assert.equal(gpuRenderer.stencil,false);
+  await new Promise(resolve=>{finishGPU=resolve;});
+}};
+const gpuCompilation=compileWebGPUView(gpuRenderer,gpuScene,new OrthographicCamera());
+assert.equal(gpuObject.frustumCulled,false);finishGPU();await gpuCompilation;
+assert.equal(gpuObject.frustumCulled,true);assert.equal(gpuAlreadyUnculled.frustumCulled,false);
+assert.equal(gpuRenderer.depth,true);assert.equal(gpuRenderer.stencil,true);
+gpuRenderer.compileAsync=async()=>{throw Error('Native pipeline failure');};
+await assert.rejects(compileWebGPUView(gpuRenderer,gpuScene,new OrthographicCamera()),/Native pipeline failure/);
+assert.equal(gpuObject.frustumCulled,true);assert.equal(gpuRenderer.depth,true);assert.equal(gpuRenderer.stencil,true);
 
 const worldAsset=JSON.parse(await readFile('src/harbour/world-asset.json'));
 const worldBytes=await readFile('public/world/'+worldAsset.file);

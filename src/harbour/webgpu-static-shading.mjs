@@ -1,3 +1,4 @@
+import { compileWebGPUView } from './startup-work.mjs';
 import { RenderTarget, HalfFloatType, NearestFilter, NodeMaterial, Mesh, Matrix4 } from 'three/webgpu';
 import { texture, viewportUV, vec4, max } from 'three/tsl';
 import { staticShadingGeometry } from './static-shading-cache.mjs';
@@ -29,7 +30,7 @@ export function createNodeStaticShading(scene, camera, meshes, {parent = scene, 
     invalidate() { valid = false; },
     async compile(renderer) {
       // Compile the proxy against this view's real target and clipping context.
-      await visibility(replacements(), () => renderer.compileAsync(scene, camera));
+      await visibility(replacements(), () => compileWebGPUView(renderer, scene, camera));
     },
     render(renderer, destination) {
       if (disposed || !meshes.size) return false;

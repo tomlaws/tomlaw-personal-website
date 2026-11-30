@@ -81,3 +81,11 @@ export async function loadPreparedLighting(url,fetcher=fetch) {
     return texture;
   });
 }
+
+// The face/Y permutation is its own inverse. Restore the exact native PMREM
+// texels from the page's preloaded WebGL-oriented, losslessly packed asset.
+export async function loadPreparedNodeLighting(url,fetcher=fetch) {
+  const response=await fetcher(url,{signal:AbortSignal.timeout(10_000)});
+  const entries=await readPreparedLighting(response);
+  return entries.map(entry=>({...entry,data:orientWebGLLighting(entry)}));
+}

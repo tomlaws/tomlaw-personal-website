@@ -97,6 +97,9 @@ for(const body of [readFileSync(`public/lighting/${envAsset.file}`),envBytes]){
 }
 assert.throws(()=>decodeEnvironmentData(new ArrayBuffer(4)),'Corrupt prepared lighting is rejected for procedural fallback');
 
+let immediate=false;const eagerQueue=createWorkQueue(2);const eagerResult=eagerQueue(()=>{immediate=true;return 7;});
+assert.equal(immediate,true,'Submit driver work while the CPU continues building later material graphs');assert.equal(await eagerResult,7);
+await assert.rejects(eagerQueue(()=>{throw Error('Synchronous task failure');}),/Synchronous task failure/);
 const queue=createWorkQueue(2);let active=0,peak=0;
 const queuedResults=await Promise.allSettled(Array.from({length:7},(_,i)=>queue(async()=>{
   active++;peak=Math.max(peak,active);await new Promise(resolve=>setTimeout(resolve,1));active--;
@@ -119,6 +122,18 @@ await assert.rejects(warmScenePipelines(warmRenderer,()=>new Promise(resolve=>{
   warmRenderer.backend.device.createRenderPipelineAsync({}).then(resolve);
 })),/Expected driver rejection/,'Driver errors cannot leave startup hanging in r180');
 assert.equal(warmRenderer.backend.device.createRenderPipelineAsync,rejectCompile);
+const pendingCompiles=[];let compilePeak=0,inFlight=0,fullyWarmed=false;
+const boundedNative=()=>{inFlight++;compilePeak=Math.max(compilePeak,inFlight);return new Promise(resolve=>pendingCompiles.push(()=>{inFlight--;resolve({pipeline:true});}));};
+warmRenderer.backend.device.createRenderPipelineAsync=boundedNative;
+const boundedWarmup=warmScenePipelines(warmRenderer,()=>Promise.all(Array.from({length:6},()=>
+  warmRenderer.backend.device.createRenderPipelineAsync({}))),{concurrency:4}).then(()=>{fullyWarmed=true;});
+assert.equal(pendingCompiles.length,4,'Desktop warmup submits four jobs immediately and bounds the rest');
+assert.equal(fullyWarmed,false,'No fully loaded signal while pipelines are pending');
+while(pendingCompiles.length){pendingCompiles.shift()();await new Promise(resolve=>setImmediate(resolve));}
+await boundedWarmup;assert.equal(compilePeak,4);assert.equal(fullyWarmed,true);
+assert.equal(warmRenderer.backend.device.createRenderPipelineAsync,boundedNative);
+assert.equal(warmRenderer.copyFramebufferToTexture,copyMethodFixture);
+
 
 
 for (const ratio of [0.5, 1, 1.25, 1.5, 2, 3, NaN]) {

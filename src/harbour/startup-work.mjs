@@ -8,7 +8,9 @@ export function createWorkQueue(concurrency=2) {
   function pump(){
     while(active<concurrency&&waiting.length){
       const {task,resolve,reject}=waiting.shift();active++;
-      Promise.resolve().then(task).then(resolve,reject).finally(()=>{active--;pump();});
+      let result;
+      try { result=task(); } catch(error) { result=Promise.reject(error); }
+      Promise.resolve(result).then(resolve,reject).finally(()=>{active--;pump();});
     }
   }
   return task=>new Promise((resolve,reject)=>{waiting.push({task,resolve,reject});pump();});
@@ -27,11 +29,26 @@ export function compileWebGLView(renderer,scene,camera,target) {
   } finally { renderer.setRenderTarget(previous);renderer.autoClear=autoClear; }
 }
 
-export async function warmScenePipelines(renderer,compile) {
+// In r180 compileAsync reuses the last render's frustum. That can skip city
+// materials when the preceding camera was a shadow or fullscreen pass. Visit
+// every visible object during preparation, then restore normal draw culling.
+export async function compileWebGPUView(renderer, scene, camera) {
+  const depth = renderer.depth, stencil = renderer.stencil, target = renderer.getRenderTarget();
+  const culled = [];
+  scene.traverse(object => { culled.push([object, object.frustumCulled]); object.frustumCulled = false; });
+  if (target) { renderer.depth = target.depthBuffer; renderer.stencil = target.stencilBuffer; }
+  try { await renderer.compileAsync(scene, camera); }
+  finally {
+    for (const [object, value] of culled) object.frustumCulled = value;
+    renderer.depth = depth; renderer.stencil = stencil;
+  }
+}
+
+export async function warmScenePipelines(renderer,compile,{concurrency=2}={}) {
   const device=renderer.backend.device;
   const nativeCompile=device.createRenderPipelineAsync;
   const copy=renderer.copyFramebufferToTexture;
-  const queued=createWorkQueue(2);
+  const queued=createWorkQueue(concurrency);
   let failed;
   const failure=new Promise((_,reject)=>{failed=reject;});
   device.createRenderPipelineAsync=descriptor=>queued(async()=>{

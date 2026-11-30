@@ -1,3 +1,4 @@
+import { compileWebGPUView } from './startup-work.mjs';
 import * as T from 'three/webgpu';
 import { Fn, uniform, positionWorld, vec4, vec3, color, texture, dot, any, lessThan, greaterThan, If, Discard } from 'three/tsl';
 import { createNodeStaticShading } from './webgpu-static-shading.mjs';
@@ -89,7 +90,7 @@ export function createNodeWaterReflection(renderer, scene, camera, world, clippe
       prepareCamera();
       await duringReflection(async()=>{
         renderer.setRenderTarget(target);
-        await renderer.compileAsync(scene,virtualCamera);
+        await compileWebGPUView(renderer,scene,virtualCamera);
         await staticShading?.compile(renderer);
       });
     },

@@ -165,8 +165,11 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
     // Avoid both a giant first-submit compilation spike and unused canvas variants.
     await warmScenePipelines(renderer,async()=>{
       await mirror.compile();checkAlive();await post.compileScene();checkAlive();await post.compileEffects();checkAlive();
-    });
+    },{concurrency:host.width > 650 ? 4 : 2});
     stage('pipeline-warmup');
+    // compileAsync can consume the shadow update while only preparing draws.
+    // Populate the real atlas before either visible camera samples it.
+    lighting.sun.shadow.needsUpdate = true;
     mirror.update();
     stage('first-reflection');
     checkAlive();

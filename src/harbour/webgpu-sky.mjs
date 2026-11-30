@@ -1,5 +1,7 @@
 import * as T from 'three/webgpu';
 import { Fn, uniform, positionLocal, vec4, vec3, mix, smoothstep, sin, atan, pow, exp, dot, max, texture, uv } from 'three/tsl';
+import preparedAsset from './prepared-lighting-asset.json' with {type:'json'};
+import {loadPreparedNodeLighting} from './prepared-lighting.mjs';
 import environmentAsset from './environment-asset.json' with {type:'json'};
 import { readEnvironmentResponse } from './environment-data.mjs';
 
@@ -59,8 +61,13 @@ export function mixedSky(amount) {
 export async function createNodeEnvironment(renderer,{procedural=false}={}) {
   if(!procedural){
     try {
-      const response=await fetch(`${import.meta.env.BASE_URL}lighting/${environmentAsset.file}`);
-      const entries=await readEnvironmentResponse(response);
+      let entries;
+      try { entries=await loadPreparedNodeLighting(`${import.meta.env.BASE_URL}lighting/${preparedAsset.file}`); }
+      catch(error) {
+        console.warn('Packed native lighting unavailable; trying original HDR textures.',error);
+        const response=await fetch(`${import.meta.env.BASE_URL}lighting/${environmentAsset.file}`);
+        entries=await readEnvironmentResponse(response);
+      }
       const textures=entries.map(entry=>{
         const texture=new T.DataTexture(entry.data,entry.width,entry.height,T.RGBAFormat,T.HalfFloatType);
         Object.assign(texture,{mapping:entry.mapping,minFilter:entry.minFilter,magFilter:entry.magFilter,
