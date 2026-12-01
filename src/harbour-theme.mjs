@@ -18,7 +18,7 @@ export function harbourTheme(night) {
   const t = Math.min(1, Math.max(0, night));
   const twilight = Math.sin(Math.PI * t) * 0.18;
   const background = blend(
-    blend([194, 219, 227], [5, 18, 31], t),
+    blend([250, 245, 232], [5, 18, 31], t),
     [105, 98, 120],
     twilight,
   );

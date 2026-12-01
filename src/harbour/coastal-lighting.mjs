@@ -1,16 +1,17 @@
 import * as T from 'three';
 
-// Warm sun and a soft lavender/rose fill give the miniature a pastel daylight
-// palette while keeping directional shape and the passing-cloud variation.
+// Clear summer light: warm highlights and weaker blue fill retain sunny shape.
+// Surface colours carry the pastels rather than a flat wash of ambient light.
 export const DAYLIGHT = Object.freeze({
-  sun: 3.8, sky: .68, rim: .20, environment: .60,
-  sunColour: '#fff1dd', skyColour: '#f1e5fb', groundColour: '#dfc6c7',
-  rimColour: '#ffe8db',
+  sun: 4.2, sky: .46, rim: .16, environment: .56,
+  sunPosition: Object.freeze([-12, 14, -8]),
+  sunColour: '#fff1df', skyColour: '#dce8f5', groundColour: '#d4c5b8',
+  rimColour: '#ffeedc',
 });
 
 export function createCoastalLighting(scene, world) {
   const sky = new T.HemisphereLight(DAYLIGHT.skyColour, DAYLIGHT.groundColour, DAYLIGHT.sky);
-  const sun = new T.DirectionalLight(DAYLIGHT.sunColour, DAYLIGHT.sun); sun.position.set(-6, 14, 9); sun.target.position.set(0, 0, 0); sun.castShadow = true;
+  const sun = new T.DirectionalLight(DAYLIGHT.sunColour, DAYLIGHT.sun); sun.position.set(...DAYLIGHT.sunPosition); sun.target.position.set(0, 0, 0); sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: .1, far: 45 });
   sun.shadow.normalBias = .003; sun.shadow.bias = -.00004; sun.shadow.radius = 3.5; sun.shadow.blurSamples = 8;
   const rim = new T.DirectionalLight(DAYLIGHT.rimColour, DAYLIGHT.rim); rim.position.set(9, 7, -8);

@@ -10,6 +10,7 @@ import {createNodeWaterReflection} from '../src/harbour/webgpu-reflection.mjs';
 import {ClippingGroup} from 'three/webgpu';
 import {createCoastalLighting} from '../src/harbour/coastal-lighting.mjs';
 import {createHarbourTime} from '../src/harbour/harbour-time.mjs';
+import {HOME_OFFSET} from '../src/harbour/camera-home.mjs';
 
 const asset=JSON.parse(await readFile('src/harbour/world-asset.json'));
 const data=await readSceneData(new Response(await readFile('public/world/'+asset.file)));
@@ -17,17 +18,32 @@ const world=restorePreparedWorld(data),ferry=world.boats.find(boat=>boat.design=
 assert.ok(ferry,'Use the actual animated Star Ferry');
 const litScene=new Scene();litScene.add(world.root);
 const lighting=createCoastalLighting(litScene,world);
+const originalColours=new Map();world.root.traverse(object=>{
+  if(object.isMesh)for(const material of Array.isArray(object.material)?object.material:[object.material])
+    if(material.color)originalColours.set(material,material.color.clone());
+});
 const timeLighting=createHarbourTime(litScene,world,lighting);
 timeLighting.set(0);
+const dayColours=new Map([...originalColours.keys()].map(material=>[material,material.color.clone()]));
 const nightOnly=[...timeLighting.lamps,...timeLighting.trackLights,...timeLighting.wheelUplights,
   timeLighting.wheelCabinFill,...timeLighting.tramInteriors];
 assert.ok(nightOnly.length>15);
 for(const light of nightOnly){assert.equal(light.intensity,0);assert.equal(light.visible,false,'Zero-output night lights are absent from daylight shaders');}
 timeLighting.set(1);
+assert.deepEqual(lighting.sun.position.toArray(),[-6,4,9],'Night retains the original moonlight pose');
+assert.equal(litScene.environmentRotation.y,0,'Night restores the original sky orientation');
+const waterColours=new Set([world.materials.sea,world.ocean.sides.material,world.ocean.upper.material]);
+for(const [material,colour]of originalColours)if(!waterColours.has(material))
+  assert.deepEqual(material.color,colour,'Summer tints restore original night finishes, including shared batches');
 for(const light of nightOnly){assert.ok(light.intensity>0);assert.equal(light.visible,true,'Every original night light returns');}
 timeLighting.set(0);
+timeLighting.set(0);
+for(const [material,colour]of dayColours)assert.deepEqual(material.color,colour,'Repeated day/night updates do not compound palette changes');
 const skyBefore=lighting.sky.intensity,rimBefore=lighting.rim.intensity;
 const clearSun=lighting.sun.intensity;
+const keyDirection=lighting.sun.position.clone().setY(0).normalize();
+assert.ok(Math.abs(keyDirection.dot(HOME_OFFSET.clone().setY(0).normalize()))<.6,
+  'Daylight is sufficiently off the camera axis to distinguish lit and shaded facades');
 assert.ok(clearSun>4*skyBefore,'Sunny daylight has a directional key instead of dominant flat sky fill');
 lighting.sun.shadow.needsUpdate=false;
 timeLighting.updateSun(4.5,true);

@@ -152,7 +152,7 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
       renderer.toneMappingExposure = T.MathUtils.lerp(.98, .72, t);
       environment.update(t); scene.environmentIntensity = T.MathUtils.lerp(DAYLIGHT.environment, .38, t);
       post.setTime(t); post.setBackground(harbourTheme(t)['--background']);
-      mirror.updateSky(mixedSky(t)); lighting.sun.shadow.needsUpdate = true; reflectionDirty = true;
+      mirror.updateSky({...mixedSky(t),sunDirection:lighting.sun.position.toArray()}); lighting.sun.shadow.needsUpdate = true; reflectionDirty = true;
     }
     resize(); world.animate(0); lighting.update(); setTime(host.night());
     stage('materials-and-lights');

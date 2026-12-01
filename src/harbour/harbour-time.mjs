@@ -4,8 +4,11 @@ import {TRAM_TRACK_LIGHTS,tramTrackLightPose} from './tram-track-mist.mjs';
 import {createNightLightBreathing,nightLightGroup} from './night-light-breathing.mjs';
 import {cloudSunFactor} from './cloud-sunlight.mjs';
 import {DAYLIGHT} from './coastal-lighting.mjs';
+import {createSummerPalette,SUMMER_WATER} from './summer-palette.mjs';
 
 export function createHarbourTime(scene,world,lighting){
+  const summerPalette=createSummerPalette(world);
+  const nightSunPosition=new T.Vector3(-6,4,9);
   let sunBase=lighting.sun.intensity,solarNight=0;
   const night={value:0},windowUniforms=new Map(),breathing=createNightLightBreathing();
   let lastElapsed=0,lastMotion=true;
@@ -141,11 +144,12 @@ export function createHarbourTime(scene,world,lighting){
   for(const material of trackMist)breathing.bind(material,'opacity','tram');
   const waterBase=world.materials.sea.emissiveIntensity;
   const waterMaterials=[world.materials.sea,world.ocean.sides.material,world.ocean.upper.material];
-  const waterDayColours=waterMaterials.map(material=>material.color.clone());
+  const waterDayColours=SUMMER_WATER.map(colour=>new T.Color(colour));
   const waterNightColours=['#35677c','#35677c','#528fa7'].map(colour=>new T.Color(colour));
   function set(amount){
     breathing.restore();
     const t=T.MathUtils.clamp(amount,0,1),dusk=Math.sin(t*Math.PI);
+    summerPalette.set(t);
     const windows=T.MathUtils.smoothstep(t,.30,.85);night.value=windows;
     for(const state of windowUniforms.values())state.value=windows;
     world.materials.warm.emissiveIntensity=T.MathUtils.lerp(.55,2.4,t);
@@ -157,7 +161,10 @@ export function createHarbourTime(scene,world,lighting){
     sunBase=T.MathUtils.lerp(DAYLIGHT.sun,.23,t);solarNight=t;
     lighting.sun.intensity=sunBase;
     lighting.sun.color.set(DAYLIGHT.sunColour).lerp(new T.Color('#a5b9ed'),t).lerp(new T.Color('#ffb887'),dusk*.22);
-    lighting.sun.position.set(-6,14-10*t,9);
+    lighting.sun.position.set(...DAYLIGHT.sunPosition).lerp(nightSunPosition,t);
+    // Rotate the existing sky radiance with the key light, reusing the packed
+    // environment rather than generating another texture. Night returns to 0.
+    scene.environmentRotation.y=Math.atan2(lighting.sun.position.x,lighting.sun.position.z)-Math.atan2(-6,9);
     lighting.rim.intensity=T.MathUtils.lerp(DAYLIGHT.rim,.30,t);
     lighting.rim.color.set(DAYLIGHT.rimColour).lerp(new T.Color('#c8e7f3'),t);
     lamps.forEach(light=>light.intensity=windows*5);

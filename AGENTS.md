@@ -4,7 +4,7 @@
 - The city must use one page-owned canvas. Worker, main-thread, WebGL and WebGPU recovery must replace that canvas in the same container, with complete cleanup and cancellation. Do not retain an embedded-page fallback or window-to-window control bridge.
 - Reuse renderer modules directly. Keep expensive parsing and rendering in workers where supported; load main-thread recovery only when needed. Avoid unnecessary document/layer boundaries and assess their compositing cost on mobile Safari before introducing them.
 - Preserve sharp resolution, continuous animation during scrolling and the moving ferry's live water reflection. Distinguish renderer throughput from native page-scroll presentation when reporting performance; simulator RAF averages do not prove physical-device smoothness.
-- Keep development in the background. Do not open browser windows or the Simulator app. Headless simulator checks are allowed.
+- Keep development in the background. Do not open browser windows or the Simulator app. Check appearance at desktop and mobile window sizes; do not run simulator checks unless the user explicitly requests them.
 - Share static-shading/reflection reuse, cached bloom and bounded worker submissions across desktop and mobile. Keep visual quality settings separate from these workload savings; validate both viewport paths after performance changes.
 - Run the page-integration architecture guard and lifecycle/fallback checks for integration changes. These rules apply to recovery paths as well as normal startup.
 

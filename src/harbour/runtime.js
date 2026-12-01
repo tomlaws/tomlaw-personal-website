@@ -412,6 +412,7 @@ function setTimeOfDay(value) {
     else if(Array.isArray(DAY_SKY[key]))activeSky[key]=DAY_SKY[key].map((v,i)=>T.MathUtils.lerp(v,NIGHT_SKY[key][i],t));
     else activeSky[key]=T.MathUtils.lerp(DAY_SKY[key],NIGHT_SKY[key],t);
   }
+  activeSky.sunDirection=lighting.sun.position.toArray();
   harbourMirror.updateSky();
   const label=t<.18?'Day':t<.42?'Late afternoon':t<.70?'Dusk':t<.90?'Evening':'Midnight';
   renderer.shadowMap.needsUpdate=true;

@@ -6,7 +6,7 @@ import { connectRenderClock } from '../src/harbour/render-clock.mjs';
 import { harbourTheme } from '../src/harbour-theme.mjs';
 import { portfolioCameraPose, smoothScroll } from '../src/harbour/portfolio-camera.mjs';
 import { homeView } from '../src/harbour/camera-home.mjs';
-import { createPortfolioAtmosphere, neutralToneMap } from '../src/harbour/portfolio-atmosphere.mjs';
+import { createPortfolioAtmosphere, neutralToneMap, linearBackdrop } from '../src/harbour/portfolio-atmosphere.mjs';
 import { createRenderBudget } from '../src/harbour/render-budget.mjs';
 import { CityContactPass } from '../src/harbour/contact-shadows.mjs';
 import { createFrameResize } from '../src/harbour/frame-resize.mjs';
@@ -112,6 +112,12 @@ for(const time of [0,.5,1]) {
   assert.ok(Math.abs(displayed.r-expected.r)<1e-5 && Math.abs(displayed.g-expected.g)<1e-5 && Math.abs(displayed.b-expected.b)<1e-5, 'Tone-mapped backdrop matches the page colour');
 }
 atmosphere.pass.dispose();depth.dispose();
+for(const css of ['#faf5e8','#fbf2e0','#f5f8fc','#05121f'])for(const exposure of [.72,.98,1.2]){
+  const mapped=neutralToneMap(linearBackdrop(css,exposure).multiplyScalar(exposure));
+  const target=new Color(css);
+  assert.ok(Math.max(Math.abs(mapped.r-target.r),Math.abs(mapped.g-target.g),Math.abs(mapped.b-target.b))<1e-8,
+    'Near-white and dark backdrops invert the tone curve accurately at every exposure');
+}
 const budgets=[];
 const budget=createRenderBudget(pixels=>budgets.push(pixels));
 for(let i=0;i<120;i++)budget.observe(1000,8);

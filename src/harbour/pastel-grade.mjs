@@ -1,10 +1,10 @@
 // Display-space grade shared by the existing WebGL output and WebGPU graph.
-// Lift deep tones toward lavender and bright tones toward cream; retain colour
-// separation instead of washing everything toward grey. No LUT or extra pass.
+// Keep clear summer colour separation with a restrained blue shadow lift.
+// The surface palette supplies the pastels. No LUT or extra pass.
 export const PASTEL = Object.freeze({
-  saturation: 1.10, contrast: .90,
-  lift: Object.freeze([.05, .04, .075]),
-  tint: Object.freeze([.04, .035, -.015]),
+  saturation: .98, contrast: .96,
+  lift: Object.freeze([.02, .025, .035]),
+  tint: Object.freeze([.015, .01, -.005]),
 });
 
 export function pastelStrength(night) {

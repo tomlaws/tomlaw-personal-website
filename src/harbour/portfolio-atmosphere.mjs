@@ -16,13 +16,19 @@ export function neutralToneMap(colour) {
 
 export function linearBackdrop(cssColour, exposure) {
   const target = new T.Color(cssColour);
-  const guess = target.clone().addScalar(.04);
-  for (let i = 0; i < 100; i++) {
-    const mapped = neutralToneMap(guess);
-    guess.r = Math.max(0, guess.r + .9 * (target.r - mapped.r));
-    guess.g = Math.max(0, guess.g + .9 * (target.g - mapped.g));
-    guess.b = Math.max(0, guess.b + .9 * (target.b - mapped.b));
+  const displayedPeak=Math.max(target.r,target.g,target.b);
+  const guess=target.clone();
+  if(displayedPeak>=.76){
+    // Invert highlight compression and desaturation analytically. Fixed-point
+    // iteration converges too slowly for the new near-white summer backdrop.
+    const peak=.52+.0576/Math.max(1e-7,1-displayedPeak);
+    const saturation=1/(1+.15*(peak-displayedPeak));
+    guess.addScalar(-displayedPeak*(1-saturation))
+      .multiplyScalar(peak/(displayedPeak*saturation));
   }
+  const minimum=Math.max(0,Math.min(guess.r,guess.g,guess.b));
+  const offset=minimum<.04?.4*Math.sqrt(minimum)-minimum:.04;
+  guess.addScalar(offset);
   return guess.multiplyScalar(1 / exposure);
 }
 
