@@ -26,6 +26,21 @@ button,
 input {
   font: inherit;
 }
+/* Hide glyphs without removing elements or changing the map's framing/layout.
+   Keep color intact so borders, icons and the canvas retain their usual paint. */
+html[data-hide-text] body,
+html[data-hide-text] body * {
+  -webkit-text-fill-color: transparent !important;
+  text-shadow: none !important;
+  caret-color: transparent !important;
+}
+html[data-hide-text] input::placeholder,
+html[data-hide-text] textarea::placeholder {
+  color: transparent !important;
+  -webkit-text-fill-color: transparent !important;
+  text-shadow: none !important;
+}
+
 button,
 a,
 input {

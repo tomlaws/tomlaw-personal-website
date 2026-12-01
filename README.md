@@ -11,6 +11,8 @@ npm test
 npm run build
 ```
 
+`?hideText=1` makes all page text, form text and placeholders transparent while preserving the DOM, font metrics, document height and every layout box. It leaves the city viewport, camera, animation and scrolling behavior unchanged, and combines with `?renderer=webgpu&hideText=1`. Omit it or use `hideText=0` for normal text.
+
 The page has an unframed, non-interactive background scene. There are no camera, lighting, pause or fullscreen controls. Scrolling and pointer events belong to the website. The former Nocturne project is excluded from the site and production assets.
 
 The page observes the introduction's visibility and sends pause/resume commands to the background renderer, including after renderer fallback. A stalled render worker falls back after 45 seconds; scene decoding and fallback downloads have 20-second deadlines. If the city still has not presented a frame after 90 seconds of visible-tab time, the page removes its city surface and offers **Retry city**. Retrying recreates only the city, preserving repository searches and the rest of the page. Switching tabs pauses the page and render-worker deadlines. Mobile body text is 14–15px, secondary labels are at least 12px, search uses 16px text, and links/buttons have at least 44px-high targets. `scripts/verify-harbour-lifecycle.mjs` tests visibility commands, retry isolation, deadlines, worker fallback, direct-canvas startup/abort, React StrictMode cancellation and cleanup in Node without opening a browser.

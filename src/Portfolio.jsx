@@ -9,6 +9,8 @@ const base = import.meta.env.BASE_URL;
 const profile = "https://github.com/tomlaws";
 const email = "contact@tomlaw.dev";
 const pageParams = new URLSearchParams(location.search);
+// Paint-only mode: keep text metrics, document height and the city viewport intact.
+document.documentElement.toggleAttribute("data-hide-text", pageParams.get("hideText") === "1");
 const scrollDiagnostics = pageParams.get('diagnostics')==='scroll'?{observe:()=>{}}:null;
 const mapParams = new URLSearchParams([['embedded', '1']]);
 if(scrollDiagnostics){
