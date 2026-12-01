@@ -162,6 +162,7 @@ export function createHarbourTime(scene,world,lighting){
     lighting.sun.intensity=sunBase;
     lighting.sun.color.set(DAYLIGHT.sunColour).lerp(new T.Color('#a5b9ed'),t).lerp(new T.Color('#ffb887'),dusk*.22);
     lighting.sun.position.set(...DAYLIGHT.sunPosition).lerp(nightSunPosition,t);
+    lighting.sun.shadow.intensity=T.MathUtils.lerp(DAYLIGHT.shadowIntensity,1,t);
     // Rotate the existing sky radiance with the key light, reusing the packed
     // environment rather than generating another texture. Night returns to 0.
     scene.environmentRotation.y=Math.atan2(lighting.sun.position.x,lighting.sun.position.z)-Math.atan2(-6,9);

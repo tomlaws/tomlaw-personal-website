@@ -33,4 +33,4 @@ export function createSummerPalette(world) {
   return {set};
 }
 
-export const SUMMER_WATER = ['#8ac8d1', '#8ac8d1', '#c4e5e4'];
+export const SUMMER_WATER = ['#7cc9d4', '#7cc9d4', '#b9e4e6'];

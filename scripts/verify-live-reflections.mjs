@@ -31,6 +31,7 @@ assert.ok(nightOnly.length>15);
 for(const light of nightOnly){assert.equal(light.intensity,0);assert.equal(light.visible,false,'Zero-output night lights are absent from daylight shaders');}
 timeLighting.set(1);
 assert.deepEqual(lighting.sun.position.toArray(),[-6,4,9],'Night retains the original moonlight pose');
+assert.equal(lighting.sun.shadow.intensity,1,'Gentler day shadows restore the original night strength');
 assert.equal(litScene.environmentRotation.y,0,'Night restores the original sky orientation');
 const waterColours=new Set([world.materials.sea,world.ocean.sides.material,world.ocean.upper.material]);
 for(const [material,colour]of originalColours)if(!waterColours.has(material))
@@ -41,6 +42,7 @@ timeLighting.set(0);
 for(const [material,colour]of dayColours)assert.deepEqual(material.color,colour,'Repeated day/night updates do not compound palette changes');
 const skyBefore=lighting.sky.intensity,rimBefore=lighting.rim.intensity;
 const clearSun=lighting.sun.intensity;
+assert.ok(lighting.sun.shadow.intensity<.7,'Daytime cast shadows stay gentle');
 const keyDirection=lighting.sun.position.clone().setY(0).normalize();
 assert.ok(Math.abs(keyDirection.dot(HOME_OFFSET.clone().setY(0).normalize()))<.6,
   'Daylight is sufficiently off the camera axis to distinguish lit and shaded facades');
