@@ -19,7 +19,9 @@ export function cloudSunFactor(elapsed, night = 0, motion = true) {
   const fade = cycle === 0 ? 6 : 5 + 4 * random(cycle * 5 + 1);
   const hold = cycle === 0 ? 2 : 1 + 2 * random(cycle * 5 + 2);
   const recover = cycle === 0 ? 8 : 6 + 4 * random(cycle * 5 + 3);
-  const depth = cycle === 0 ? .11 : .07 + .05 * random(cycle * 5 + 4);
+  // Steady ambient/environment light softens the visible change. Give direct
+  // sunlight enough range to read on the small map without changing exposure.
+  const depth = cycle === 0 ? .22 : .18 + .07 * random(cycle * 5 + 4);
   const shade = smoothstep((local - onset) / fade)
     * (1 - smoothstep((local - onset - fade - hold) / recover));
   return 1 - depth * daylight * shade;

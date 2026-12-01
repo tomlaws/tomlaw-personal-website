@@ -54,3 +54,14 @@ export function animationDelta(previousTimestamp, timestamp) {
   if (previousTimestamp === undefined || !Number.isFinite(timestamp) || !Number.isFinite(previousTimestamp)) return 0;
   return Math.min(1, Math.max(0, (timestamp - previousTimestamp) / 1000));
 }
+
+// Moving casters must not remain in an atlas captured at startup. Refresh the
+// existing sun atlas at a bounded cadence; inactive/hidden frames never call it.
+// Paused/reduced-motion scenes retain their explicit resize/daylight updates.
+export function createShadowSchedule() {
+  let lastUpdate=-Infinity;
+  return (timestamp,motion=true) => {
+    if(!motion||!Number.isFinite(timestamp)||timestamp-lastUpdate<1000/6-.5)return false;
+    lastUpdate=timestamp;return true;
+  };
+}

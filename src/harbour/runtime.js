@@ -17,7 +17,7 @@ import { harbourTheme } from '../harbour-theme.mjs';
 import { createPortfolioOutput, preserveBloomCoverage } from './portfolio-output.mjs';
 import { portfolioCameraPose, keepMobileMapVisible, fitScrollFrame, smoothScroll } from './portfolio-camera.mjs';
 import { createAdaptiveRenderQuality, harbourRenderProfile, scaleEffectResolution, setSunShadowResolution } from './render-quality.mjs';
-import { animationDelta, nextBackgroundFrame, estimatedWorkCompletion, createReflectionSchedule, backgroundFrameBudget, backgroundFrameDue } from './frame-pacing.mjs';
+import { animationDelta, nextBackgroundFrame, estimatedWorkCompletion, createReflectionSchedule, createShadowSchedule, backgroundFrameBudget, backgroundFrameDue } from './frame-pacing.mjs';
 import {createGpuFrameQueue} from './gpu-frame-queue.mjs';
 import {createFrameResize} from './frame-resize.mjs';
 import { applyEmbeddedView } from './embedded-viewport.mjs';
@@ -453,6 +453,7 @@ let portfolioActive = true;
 let firstFrameReady=false;
 let reflectionReady=false;
 const updateReflection = createReflectionSchedule();
+const updateShadows = createShadowSchedule();
 let motionEnabled = !capturing&&!host.reducedMotion;
 const disconnectMotion = host.onMotion(() => {
   staticShading.invalidate();harbourMirror.invalidate();invalidateBloom();
@@ -529,6 +530,8 @@ renderer.setAnimationLoop(timestamp => {
   timeLighting.updateSun(state.time,motionEnabled);
   timeLighting.updateNight(state.time,motionEnabled);
   lighting.update();
+  // Mark before either view renders, while the original casters are visible.
+  if(updateShadows(timestamp,motionEnabled))renderer.shadowMap.needsUpdate=true;
   controls.update();
   profiler?.mark('animation');
   // Capture before the first frame and periodically thereafter so moving boats

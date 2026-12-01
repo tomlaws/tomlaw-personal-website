@@ -15,7 +15,7 @@ import { createNodeWaterReflection } from './webgpu-reflection.mjs';
 import { createNodePostProcessing } from './webgpu-post.mjs';
 import { isolateFramebufferTextures } from './webgpu-compat.mjs';
 import { createBrowserRenderHost } from './render-host.mjs';
-import { animationDelta, nextBackgroundFrame, createReflectionSchedule, backgroundFrameBudget, backgroundFrameDue } from './frame-pacing.mjs';
+import { animationDelta, nextBackgroundFrame, createReflectionSchedule, createShadowSchedule, backgroundFrameBudget, backgroundFrameDue } from './frame-pacing.mjs';
 import { warmScenePipelines } from './startup-work.mjs';
 import { CompactLighting } from './compact-lighting.mjs';
 import { createFrameResize, resizeWebGpuBuffer } from './frame-resize.mjs';
@@ -110,8 +110,9 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
         cacheOptions:{parent:clippedWorld, canCapture, canRefresh:()=>!reflectionUpdated}});
     let scrollTarget = 0, scrollAmount = 0, riseTarget=0, portfolioFrame, cameraDirty=false, reflectionDirty = true;
     let active = true, scrolling = false, motion = !capturing && !temporalQA && !host.reducedMotion;
-    let time = 0, previousFrame, nextFrameAt = -Infinity, lastShadow = -Infinity, lastNight;
+    let time = 0, previousFrame, nextFrameAt = -Infinity, lastNight;
     const updateReflection = createReflectionSchedule();
+    const updateShadows = createShadowSchedule();
     function pose() {
       const value = portfolioCameraPose(home, scrollAmount, host.width <= 650);
       camera.position.copy(value.position); camera.zoom = value.zoom; look();
@@ -243,7 +244,7 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
         }
         world.animate(time); timeLighting.updateSun(time,motion); timeLighting.updateNight(time,motion); lighting.update(); look(); profiler?.mark('animation');
         // Schedule the shared sun atlas before either camera consumes it.
-        if (timestamp - lastShadow >= 1000 / 6) { lighting.sun.shadow.needsUpdate = true; lastShadow = timestamp; }
+        if (updateShadows(timestamp,motion)) lighting.sun.shadow.needsUpdate = true;
         // Match WebGL's live reflection cadence; camera and lighting changes
         // still refresh immediately. City animation advances on every frame.
         const updateMirror = temporalQA ? qaFrame % 2 === 0 :
