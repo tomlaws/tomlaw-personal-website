@@ -185,23 +185,6 @@ const lighting = createCoastalLighting(scene, world);
 setSunShadowResolution(lighting.sun, harbourRenderProfile(host.width).shadowResolution);
 const timeLighting=cyberpunkRoute?null:createHarbourTime(scene,world,lighting);
 const glazing = createMobileGlazing(world.root);
-// A lamp out over the harbour, low and close to the waterline. This is the light that shows up on
-// glass, and where it goes is not a matter of taste. A vertical facade reflects what is low and in
-// front of it, because the mirror image of a camera looking down arrives pointing at the ground —
-// so a light up in the sky glints on roofs and on the water and never lands on a waterfront wall
-// at all. Set low and out over the harbour, this one puts a highlight along the waterfront facades
-// and a path of glitter on the sea between them, and its range is short enough to leave the rest
-// of the island alone.
-//
-// It burns at two strengths, because the same highlight reads two ways. By day it needs to be
-// strong to register at all against a bright sky, and it lands as a single sharp glint on the
-// glass. By night the bloom is five times heavier, and that same glint spreads into a white smear
-// that swallows the buildings behind it — so it is dimmed to the point where it is a highlight
-// again rather than the brightest thing on the map.
-const harbourGlint = new T.PointLight('#fff2d2', 40, 30, 1.6);
-harbourGlint.position.set(-1.5, 2.4, 11.0);
-harbourGlint.castShadow = false;
-scene.add(harbourGlint);
 // Glass reflects the sky, and nothing else. What a vertical facade throws back is sky: a camera
 // looking down at a wall reflects rays that leave the glass going upwards, and upwards from a
 // waterfront tower is sky. Reflecting the district itself was tried — the whole scene photographed
@@ -382,7 +365,6 @@ function setNight(night) {
   // soft sky, a gentle sun, almost no haze and only a whisper of bloom.
   lighting.setDay(!night);
   nightDistrict?.setNight(night);
-  harbourGlint.intensity = night ? 9 : 40;
   world.cyberpunk.setGlow(night ? 1 : .62);
   world.materials.warm.emissiveIntensity = night ? 3.1 : .55;
   world.materials.teal.emissiveIntensity = night ? 3.9 : .60;
@@ -409,7 +391,6 @@ function setTimeOfDay(value) {
   state.night=t>.55;host.setNight(t);
   timeLighting.set(t);
   harbourMirror.setNight(t);
-  harbourGlint.intensity=T.MathUtils.lerp(40,5,t);
   const haze=T.MathUtils.smoothstep(t,.35,.95);
   // Humid harbour air softens the far skyline more than the near waterfront.
   // Reuse material fog and bloom, avoiding extra volumetric render passes.

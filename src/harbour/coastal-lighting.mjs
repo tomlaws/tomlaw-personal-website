@@ -1,10 +1,11 @@
 import * as T from 'three';
 
-// Direct sun defines the daytime shapes. Cool, weaker fill keeps shaded faces
-// readable without washing out the passing-cloud variation or warm highlights.
+// Warm daylight reaches the whole city. Weaker sky/rim fill keeps shaded faces
+// readable without washing out the passing-cloud variation or sunny highlights.
 export const DAYLIGHT = Object.freeze({
   sun: 4.4, sky: .48, rim: .14, environment: .48,
-  sunColour: '#fff2d8', skyColour: '#cee5ff', groundColour: '#b5a68a',
+  sunColour: '#ffedc9', skyColour: '#fff1dd', groundColour: '#c4ad87',
+  rimColour: '#ffe9c9',
 });
 
 export function createCoastalLighting(scene, world) {
@@ -12,7 +13,7 @@ export function createCoastalLighting(scene, world) {
   const sun = new T.DirectionalLight(DAYLIGHT.sunColour, DAYLIGHT.sun); sun.position.set(-6, 14, 9); sun.target.position.set(0, 0, 0); sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: .1, far: 45 });
   sun.shadow.normalBias = .003; sun.shadow.bias = -.00004; sun.shadow.radius = 3.5; sun.shadow.blurSamples = 8;
-  const rim = new T.DirectionalLight('#c8e7f3', DAYLIGHT.rim); rim.position.set(9, 7, -8);
+  const rim = new T.DirectionalLight(DAYLIGHT.rimColour, DAYLIGHT.rim); rim.position.set(9, 7, -8);
   scene.add(sky, sun, sun.target, rim);
   const headlamps = world.cars.map(car => { const light = new T.SpotLight('#fff2c3', .35, 2, .45, .8, 2); scene.add(light, light.target); return { car, light }; });
   const from=new T.Vector3(),to=new T.Vector3();

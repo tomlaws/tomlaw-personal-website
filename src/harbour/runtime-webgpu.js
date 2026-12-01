@@ -99,8 +99,6 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
     portHarbourMaterials(world.root, timeLighting.windowUniform, timeLighting.windowUniforms);
     const staticMeshes = staticShadingMeshes(world);
     const glazing = createMobileGlazing(world.root);
-    const glint = new T.PointLight('#fff2d2', 40, 30, 1.6);
-    glint.position.set(-1.5, 2.4, 11); scene.add(glint);
     let reflectionUpdated = false;
     const canCapture = () => !lighting.sun.shadow.needsUpdate;
     const mirror = createNodeWaterReflection(renderer, scene, camera, world, clippedWorld,
@@ -149,7 +147,6 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
       if (t === lastNight) return; lastNight = t;
       timeLighting.set(t); host.setNight(t);
       mirror.setNight(t);
-      glint.intensity = T.MathUtils.lerp(40, 5, t);
       scene.fog.color.set('#bedfe9').lerp(new T.Color('#25384e'), t);
       scene.fog.near = T.MathUtils.lerp(70, 16, haze); scene.fog.far = T.MathUtils.lerp(240, 65, haze);
       renderer.toneMappingExposure = T.MathUtils.lerp(.98, .72, t);

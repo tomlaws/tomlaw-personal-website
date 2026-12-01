@@ -159,6 +159,7 @@ export function createHarbourTime(scene,world,lighting){
     lighting.sun.color.set(DAYLIGHT.sunColour).lerp(new T.Color('#a5b9ed'),t).lerp(new T.Color('#ffb887'),dusk*.22);
     lighting.sun.position.set(-6,14-10*t,9);
     lighting.rim.intensity=T.MathUtils.lerp(DAYLIGHT.rim,.30,t);
+    lighting.rim.color.set(DAYLIGHT.rimColour).lerp(new T.Color('#c8e7f3'),t);
     lamps.forEach(light=>light.intensity=windows*5);
     windowSpill.forEach(light=>light.intensity=windows*2.8);
     peakEntrance.intensity=windows*2;
