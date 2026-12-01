@@ -1,11 +1,11 @@
 import * as T from 'three';
 
-// Warm daylight reaches the whole city. Weaker sky/rim fill keeps shaded faces
-// readable without washing out the passing-cloud variation or sunny highlights.
+// Warm sun and a soft lavender/rose fill give the miniature a pastel daylight
+// palette while keeping directional shape and the passing-cloud variation.
 export const DAYLIGHT = Object.freeze({
-  sun: 4.4, sky: .48, rim: .14, environment: .48,
-  sunColour: '#ffedc9', skyColour: '#fff1dd', groundColour: '#c4ad87',
-  rimColour: '#ffe9c9',
+  sun: 3.8, sky: .68, rim: .20, environment: .60,
+  sunColour: '#fff1dd', skyColour: '#f1e5fb', groundColour: '#dfc6c7',
+  rimColour: '#ffe8db',
 });
 
 export function createCoastalLighting(scene, world) {

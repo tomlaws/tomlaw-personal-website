@@ -9,6 +9,7 @@ import { createTemporalSampler } from './webgpu-temporal-qa.mjs';
 import { cacheViewPass } from './cached-view-pass.mjs';
 import { createNodeStaticShading } from './webgpu-static-shading.mjs';
 import { harbourRenderProfile, scaleEffectResolution } from './render-quality.mjs';
+import { PASTEL, pastelStrength } from './pastel-grade.mjs';
 
 export function createNodePostProcessing(renderer, scene, camera, {search = '', profile = harbourRenderProfile(0), staticMeshes, cacheOptions} = {}) {
   let quality = profile;
@@ -72,8 +73,16 @@ export function createNodePostProcessing(renderer, scene, camera, {search = '', 
   // The classic additive blend weights bloom RGB by its alpha as well.
   const lit = vec4(shaded.rgb.add(glow.rgb.mul(glow.a)), 1);
   const output = renderOutput(lit, T.NeutralToneMapping, T.SRGBColorSpace);
+  const pastel = uniform(1);
+  const graded = Fn(() => {
+    const colour = output.rgb.toVar();
+    const luminance = colour.dot(vec3(.2126, .7152, .0722));
+    const rich = mix(vec3(luminance), colour, PASTEL.saturation);
+    const tint = rich.mul(PASTEL.contrast).add(vec3(...PASTEL.lift)).add(luminance.mul(vec3(...PASTEL.tint))).clamp(0, 1);
+    return mix(colour, tint, pastel);
+  })();
   post.outputColorTransform = false;
-  const composite = vec4(depth.lessThan(.99999).select(output.rgb, output.rgb.add(background)), 1);
+  const composite = vec4(depth.lessThan(.99999).select(graded, output.rgb.add(background)), 1);
   const antialiasing = fxaa(composite);
   const temporalSample = import.meta.env?.DEV && new URLSearchParams(search).has('qaTemporal')
     ? createTemporalSampler(renderer, () => [
@@ -144,6 +153,7 @@ export function createNodePostProcessing(renderer, scene, camera, {search = '', 
       post.render();
     },
     setTime(amount) {
+      pastel.value = pastelStrength(amount);
       staticShading?.invalidate();
       invalidateAO(); invalidateDenoise(); invalidateBloom();
       const haze = T.MathUtils.smoothstep(amount, .35, .95);

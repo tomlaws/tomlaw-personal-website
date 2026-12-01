@@ -364,6 +364,7 @@ function setNight(night) {
   // The resting look is the flat, even daylight of the offline render: a wide
   // soft sky, a gentle sun, almost no haze and only a whisper of bloom.
   lighting.setDay(!night);
+  atmosphere.setTime(Number(night));
   nightDistrict?.setNight(night);
   world.cyberpunk.setGlow(night ? 1 : .62);
   world.materials.warm.emissiveIntensity = night ? 3.1 : .55;
@@ -390,6 +391,7 @@ function setTimeOfDay(value) {
   const t=T.MathUtils.clamp(value,0,1);
   state.night=t>.55;host.setNight(t);
   timeLighting.set(t);
+  atmosphere.setTime(t);
   harbourMirror.setNight(t);
   const haze=T.MathUtils.smoothstep(t,.35,.95);
   // Humid harbour air softens the far skyline more than the near waterfront.

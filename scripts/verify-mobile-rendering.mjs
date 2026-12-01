@@ -8,6 +8,23 @@ import { shouldUpdateReflection, animationDelta } from '../src/harbour/frame-pac
 import { createWaterReflection } from '../src/harbour/water-reflection.mjs';
 import { createNodeWaterReflection } from '../src/harbour/webgpu-reflection.mjs';
 import { createNodePostProcessing } from '../src/harbour/webgpu-post.mjs';
+import { createPortfolioOutput } from '../src/harbour/portfolio-output.mjs';
+import { pastelStrength } from '../src/harbour/pastel-grade.mjs';
+
+const output=createPortfolioOutput();
+output.setBackground('#c2dbe3',.98);
+const backdrop=output.pass.uniforms.uBackground.value.clone();
+let priorGrade=1;
+for(let step=0;step<=100;step++){
+  const night=step/100;output.setTime(night);
+  const strength=output.pass.uniforms.uPastel.value;
+  assert.ok(strength>=0&&strength<=priorGrade,'Pastel tint fades continuously toward night');
+  assert.ok(priorGrade-strength<.026,'No abrupt grading change at dusk');priorGrade=strength;
+  assert.deepEqual(output.pass.uniforms.uBackground.value,backdrop,'Grading never changes the page backdrop');
+}
+assert.equal(pastelStrength(0),1);assert.equal(pastelStrength(.75),0);assert.equal(pastelStrength(1),0);
+assert.equal(output.pass.needsSwap,false,'Grade shares the existing final pass without another framebuffer swap');
+output.pass.dispose();
 
 let viewport = {width:390,height:680,dpr:3}, resizes = 0;
 const quality = createAdaptiveRenderQuality({viewport:() => viewport,onChange:() => resizes++});
