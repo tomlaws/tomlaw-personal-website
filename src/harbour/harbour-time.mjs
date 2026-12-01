@@ -4,6 +4,7 @@ import {TRAM_TRACK_LIGHTS,tramTrackLightPose} from './tram-track-mist.mjs';
 import {createNightLightBreathing,nightLightGroup} from './night-light-breathing.mjs';
 import {cloudSunFactor} from './cloud-sunlight.mjs';
 import {DAYLIGHT} from './coastal-lighting.mjs';
+import {solarColour} from './solar-colour.mjs';
 import {createSummerPalette,SUMMER_WATER} from './summer-palette.mjs';
 
 export function createHarbourTime(scene,world,lighting){
@@ -146,9 +147,9 @@ export function createHarbourTime(scene,world,lighting){
   const waterMaterials=[world.materials.sea,world.ocean.sides.material,world.ocean.upper.material];
   const waterDayColours=SUMMER_WATER.map(colour=>new T.Color(colour));
   const waterNightColours=['#35677c','#35677c','#528fa7'].map(colour=>new T.Color(colour));
-  function set(amount){
+  function set(amount,altitude){
     breathing.restore();
-    const t=T.MathUtils.clamp(amount,0,1),dusk=Math.sin(t*Math.PI);
+    const t=T.MathUtils.clamp(amount,0,1);
     summerPalette.set(t);
     const windows=T.MathUtils.smoothstep(t,.30,.85);night.value=windows;
     for(const state of windowUniforms.values())state.value=windows;
@@ -160,7 +161,7 @@ export function createHarbourTime(scene,world,lighting){
     lighting.sky.groundColor.set(DAYLIGHT.groundColour).lerp(new T.Color('#31384c'),t);
     sunBase=T.MathUtils.lerp(DAYLIGHT.sun,.23,t);solarNight=t;
     lighting.sun.intensity=sunBase;
-    lighting.sun.color.set(DAYLIGHT.sunColour).lerp(new T.Color('#a5b9ed'),t).lerp(new T.Color('#ffb887'),dusk*.22);
+    solarColour(t,altitude,lighting.sun.color);
     lighting.sun.position.set(...DAYLIGHT.sunPosition).lerp(nightSunPosition,t);
     lighting.sun.shadow.intensity=T.MathUtils.lerp(DAYLIGHT.shadowIntensity,1,t);
     // Rotate the existing sky radiance with the key light, reusing the packed

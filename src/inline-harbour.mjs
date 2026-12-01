@@ -42,7 +42,7 @@ export function startInlineHarbour({surface,hero,search,onReady,onRecovering=()=
     const connect=value=>{
       if(!alive())return ()=>{};
       controls=value;
-      const update=()=>{if(!document.hidden&&alive())value.setTime(harbourTime().night);};
+      const update=()=>{if(!document.hidden&&alive()){const now=harbourTime();value.setTime(now.night,now.altitude);}};
       const timer=setInterval(update,30_000);document.addEventListener('visibilitychange',update);
       update();activity.sync();
       if(attempt.thread==='worker')ready();

@@ -51,9 +51,9 @@ try{
     addEventListener(name,callback){handlers.set(name,callback);},removeEventListener(name){handlers.delete(name);},
     setInterval(callback,interval){cadence=interval;return 1;},clearInterval(){cleared++;},
   });
-  const disconnect=connectRenderClock({setTime:value=>values.push(value)});
-  assert.equal(cadence,30_000);assert.ok(values[0]>=0&&values[0]<=1);
-  assert.equal(backdropStyle['--harbour-background'],harbourTheme(values[0])['--background']);
+  const disconnect=connectRenderClock({setTime:(night,altitude)=>values.push({night,altitude})});
+  assert.equal(cadence,30_000);assert.ok(values[0].night>=0&&values[0].night<=1);
+  assert.equal(backdropStyle['--harbour-background'],harbourTheme(values[0].night,values[0].altitude)['--background']);
   assert.equal(handlers.has('message'),false,'The renderer has no cross-window control protocol');
   document.hidden=true;handlers.get('visibilitychange')();assert.equal(values.length,1);
   document.hidden=false;handlers.get('visibilitychange')();assert.equal(values.length,2);
@@ -202,3 +202,23 @@ assert.doesNotMatch(portfolioCSS,/mobile-map-scroll|animation-timeline:\s*scroll
 assert.doesNotMatch(portfolioJS,/command:\s*["']scroll["']|mobileScrollTransform/,'Scrolling does not move the 3D camera');
 assert.doesNotMatch(portfolioJS,/createMobileGesture|IntersectionObserver|command:\s*["']active["']/,'Scrolling and leaving the intro do not pause the background scene');
 assert.match(portfolioCSS,/\.city-surface\s*\{\s*top:\s*250px;\s*height:\s*calc\(100% - 250px\)/,'Mobile canvas leaves the unused area unrendered');
+
+const goldenBackground=harbourTheme(.15,7)['--background-rgb'].split(',').map(Number);
+assert.ok(goldenBackground[0]>goldenBackground[2]+50,'Late afternoon has a distinctly apricot background');
+const noonBackground=harbourTheme(0)['--background-rgb'].split(',').map(Number);
+assert.ok(noonBackground[2]>noonBackground[0]+30&&noonBackground[1]>noonBackground[0]+15,'Noon sky is dreamy pastel blue');
+
+for(const month of [1,4,7,12]){
+  let previous;
+  for(let minute=12*60;minute<=22*60;minute++){
+    const time=harbourTime(new Date(Date.UTC(2026,month-1,1,Math.floor(minute/60)-8,minute%60)));
+    const theme=harbourTheme(time.night,time.altitude),colour=theme['--background-rgb'].split(',').map(Number);
+    if(previous)assert.ok(colour.every((channel,i)=>Math.abs(channel-previous[i])<=8),'No abrupt background jumps across afternoon/evening or colour stops');
+    const background=relativeLuminance(theme['--background']);
+    for(const key of ['--foreground','--muted']){
+      const text=relativeLuminance(theme[key]);assert.ok((Math.max(text,background)+.05)/(Math.min(text,background)+.05)>=4.5,'Solar sky transitions retain readable text');
+    }
+    previous=colour;
+  }
+}
+console.log('Sky transition: minute-by-minute noon-to-night continuity and readable text passed in four seasons.');

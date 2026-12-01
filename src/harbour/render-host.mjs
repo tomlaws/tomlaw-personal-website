@@ -16,6 +16,7 @@ export function createBrowserRenderHost({canvas=document.getElementById('world')
     get dpr() { return viewport().dpr; }, get hidden() { return document.hidden||Boolean(signal?.aborted); },
     get reducedMotion() { return preference.matches; },
     night: () => renderTime(search).night,
+    solarAltitude: () => renderTime(search).altitude,
     setNight(value) { document.body.classList.toggle('night', value > .55); },
     ready(backend) {
       document.documentElement.dataset.renderer = backend;
@@ -53,6 +54,7 @@ export function createWorkerRenderHost(canvas, state, send) {
     get dpr() { return state.dpr; }, get hidden() { return state.hidden; },
     get reducedMotion() { return state.reducedMotion; },
     night: () => state.night,
+    solarAltitude: () => state.altitude,
     setNight() {},
     ready(backend) { send({type:'ready', backend,drawingBuffer:[canvas.width,canvas.height]}); },
     diagnostic(label, data) { send({type:'diagnostic', label, data}); },
@@ -69,7 +71,7 @@ export function createWorkerRenderHost(canvas, state, send) {
       }
       if (message.type === 'visibility') state.hidden = message.hidden;
       if (message.type === 'motion') { state.reducedMotion = message.reducedMotion; for (const callback of motion) callback(); }
-      if (message.type === 'time') { state.night = message.night; controls?.setTime(message.night); }
+      if (message.type === 'time') { state.night = message.night; state.altitude = message.altitude; controls?.setTime(message.night,message.altitude); }
       if (message.type === 'active') controls?.setActive(message.active);
       if (message.type === 'scrolling') controls?.setScrolling?.(message.scrolling);
       if (message.type === 'scroll') controls?.setScroll(message.progress,message.rise);

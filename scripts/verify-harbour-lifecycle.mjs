@@ -125,7 +125,9 @@ try {
   const diagnostics=[];
   const success=startWorkerRenderer({canvas:new Canvas(),backend:'webgl',onDiagnostic:(label,data)=>diagnostics.push({label,data}),connect:value=>{workerControls=value;return ()=>{};}});
   workers.at(-1).emit('message',{data:{type:'ready',backend:'webgl'}});
-  const renderer=await success;workerControls.setScrolling(true);
+  const renderer=await success;workerControls.setTime(0,19);
+  assert.deepEqual(workers.at(-1).messages.at(-1),{type:'time',night:0,altitude:19},'Workers receive solar height even while the day/night value stays unchanged');
+  workerControls.setScrolling(true);
   assert.deepEqual(workers.at(-1).messages.at(-1),{type:'scrolling',scrolling:true});
   workers.at(-1).emit('message',{data:{type:'diagnostic',label:'render-profile',data:{fps:30}}});
   assert.equal(diagnostics.find(v=>v.label==='render-profile').data.fps,30,'The actual worker report reaches the same-document diagnostic consumer');renderer.dispose();const diagCount=diagnostics.length;

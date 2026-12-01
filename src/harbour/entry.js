@@ -4,7 +4,8 @@ import { setHarbourBackdrop } from './backdrop.mjs';
 import { startWorkerRenderer } from './worker-controller.mjs';
 import {createMapTimeSlider} from './map-time-slider.mjs';
 
-setHarbourBackdrop(renderTime().night);
+const initialTime=renderTime();
+setHarbourBackdrop(initialTime.night,undefined,initialTime.altitude);
 createMapTimeSlider();
 function showError(error) {
   console.error("Harbour initialization failed", error);

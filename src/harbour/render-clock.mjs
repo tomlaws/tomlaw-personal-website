@@ -6,7 +6,7 @@ import {isMapOnly} from './map-mode.mjs';
 export function connectRenderClock({setTime},{search=globalThis.location?.search??''}={}) {
   const manual=isMapOnly(search),current=globalThis.location?.search??'';
   let selectedSearch=manual&&isMapOnly(current)?current:search;
-  const sync=()=>{if(document.hidden)return;const now=renderTime(selectedSearch);setHarbourBackdrop(now.night);setTime(now.night);
+  const sync=()=>{if(document.hidden)return;const now=renderTime(selectedSearch);setHarbourBackdrop(now.night,undefined,now.altitude);setTime(now.night,now.altitude);
     if(manual&&document.documentElement.dataset)document.documentElement.dataset.mapTime=now.clock;};
   const select=event=>{if(typeof event.detail?.search==='string'&&isMapOnly(event.detail.search)){selectedSearch=event.detail.search;sync();}};
   if(manual)addEventListener('map-time-change',select);

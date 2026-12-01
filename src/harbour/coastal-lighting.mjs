@@ -1,12 +1,12 @@
 import * as T from 'three';
 
 // Warm, directional summer light with enough broad fill for bright facades.
-// A higher sun and gentler occlusion keep cast shadows short and translucent.
+// Side light reaches the camera-facing facades; broad fill keeps shade readable.
 export const DAYLIGHT = Object.freeze({
-  sun: 4.2, sky: .80, rim: .24, environment: .78,
+  sun: 4.0, sky: .60, rim: .18, environment: .56,
   shadowIntensity: .55,
-  sunPosition: Object.freeze([-12, 20, -4]),
-  sunColour: '#fff1df', skyColour: '#dce8f5', groundColour: '#d4c5b8',
+  sunPosition: Object.freeze([-18, 22, -4]),
+  sunColour: '#ffe7b5', skyColour: '#dce8f5', groundColour: '#d4c5b8',
   rimColour: '#ffeedc',
 });
 

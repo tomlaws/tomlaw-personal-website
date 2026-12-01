@@ -1,7 +1,5 @@
 import * as T from 'three/webgpu';
 import { createCoastalLighting, DAYLIGHT } from './coastal-lighting.mjs';
-import {createSunshine} from './sunshine.mjs';
-import {createNodeSunshineMaterial} from './webgpu-sunshine.mjs';
 import { loadHarbourWorld } from './prepared-world-loader.mjs';
 import { CITY_LAYOUT as site } from './layout.mjs';
 import { fitMapCamera,fitMapOnlyCamera } from './camera-framing.mjs';
@@ -99,7 +97,6 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
     sunShadow.resize(harbourRenderProfile(host.width).shadowResolution);
     lighting.sun.shadow.autoUpdate = false; lighting.sun.shadow.needsUpdate = true;
     const timeLighting = createHarbourTime(scene, world, lighting);
-    const sunshine=mapOnly?createSunshine(scene,lighting,{material:createNodeSunshineMaterial()}):null;
     portHarbourMaterials(world.root, timeLighting.windowUniform, timeLighting.windowUniforms);
     const staticMeshes = staticShadingMeshes(world);
     const glazing = createMobileGlazing(world.root);
@@ -147,20 +144,20 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
     }
     const pendingResize=createFrameResize(resize);
     const requestResize=()=>{pendingResize.request();reflectionDirty=true;};
-    function setTime(value) {
+    let lastAltitude;
+    function setTime(value,altitude) {
       const t = T.MathUtils.clamp(value, 0, 1), haze = T.MathUtils.smoothstep(t, .35, .95);
-      if (t === lastNight) return; lastNight = t;
-      timeLighting.set(t); host.setNight(t);
-      sunshine?.setTime(t);
+      if (t === lastNight && altitude === lastAltitude) return; lastNight = t; lastAltitude = altitude;
+      timeLighting.set(t,altitude); host.setNight(t);
       mirror.setNight(t);
       scene.fog.color.set('#bedfe9').lerp(new T.Color('#25384e'), t);
       scene.fog.near = T.MathUtils.lerp(70, 16, haze); scene.fog.far = T.MathUtils.lerp(240, 65, haze);
       renderer.toneMappingExposure = T.MathUtils.lerp(.98, .72, t);
       environment.update(t); scene.environmentIntensity = T.MathUtils.lerp(DAYLIGHT.environment, .38, t);
-      post.setTime(t); post.setBackground(harbourTheme(t)['--background']);
+      post.setTime(t); post.setBackground(harbourTheme(t,altitude)['--background']);
       mirror.updateSky({...mixedSky(t),sunDirection:lighting.sun.position.toArray()}); lighting.sun.shadow.needsUpdate = true; reflectionDirty = true;
     }
-    resize(); world.animate(0); lighting.update(); setTime(host.night());
+    resize(); world.animate(0); lighting.update(); setTime(host.night(),host.solarAltitude?.());
     stage('materials-and-lights');
     // Warm the actual HDR/clipped targets, with bounded asynchronous driver work.
     // Avoid both a giant first-submit compilation spike and unused canvas variants.
@@ -210,7 +207,7 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
       validationDevice?.removeEventListener('uncapturederror', onGPUError);
       disconnectDispose();
       disconnect();
-      sunshine?.dispose();post.dispose(); mirror.dispose(); sunShadow.dispose(); environment.dispose(); renderer.dispose();
+      post.dispose(); mirror.dispose(); sunShadow.dispose(); environment.dispose(); renderer.dispose();
       renderer.backend.device?.destroy();
     };
     let failed = false;
@@ -245,7 +242,7 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
         if(moving||cameraDirty){
           pose(); reflectionDirty = true;
         }
-        world.animate(time); const sunFactor=timeLighting.updateSun(time,motion); sunshine?.update(sunFactor); timeLighting.updateNight(time,motion); lighting.update(); look(); profiler?.mark('animation');
+        world.animate(time); timeLighting.updateSun(time,motion); timeLighting.updateNight(time,motion); lighting.update(); look(); profiler?.mark('animation');
         // Schedule the shared sun atlas before either camera consumes it.
         if (updateShadows(timestamp,motion)) lighting.sun.shadow.needsUpdate = true;
         // Match WebGL's live reflection cadence; camera and lighting changes

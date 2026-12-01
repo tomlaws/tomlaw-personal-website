@@ -77,7 +77,8 @@ const repos = [...github.repositories].sort(
 );
 
 export default function Portfolio() {
-  const [night, setNight] = useState(() => harbourTime().night);
+  const [clock, setClock] = useState(() => harbourTime());
+  const {night,altitude}=clock;
   const [ready, setReady] = useState(false);
   const [mapError, setMapError] = useState(false);
   const [mapAttempt, setMapAttempt] = useState(0);
@@ -96,7 +97,7 @@ export default function Portfolio() {
     return ()=>{disposed=true;scrollDiagnostics.observe=()=>{};tool?.dispose();};
   },[]);
   useEffect(() => {
-    const update = () => { if (!document.hidden) setNight(harbourTime().night); };
+    const update = () => { if (!document.hidden) setClock(harbourTime()); };
     const timer = setInterval(update, 30_000);
     document.addEventListener("visibilitychange", update);
     return () => {
@@ -128,7 +129,7 @@ export default function Portfolio() {
     setMapAttempt(attempt => attempt + 1);
   }
   useEffect(() => {
-    const style = harbourTheme(night);
+    const style = harbourTheme(night,altitude);
     for (const [key, value] of Object.entries(style)) {
       if (key.startsWith("--"))
         document.documentElement.style.setProperty(key, value);
@@ -137,7 +138,7 @@ export default function Portfolio() {
     document
       .querySelector('meta[name="theme-color"]')
       ?.setAttribute("content", style["--background"]);
-  }, [night]);
+  }, [night,altitude]);
   const matches = repos.filter(
     (repo) =>
       (filter === "all" || (filter === "forks" ? repo.fork : !repo.fork)) &&

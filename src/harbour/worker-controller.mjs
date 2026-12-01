@@ -55,7 +55,7 @@ export function startWorkerRenderer({onFailure = () => {}, backend = 'webgpu',
       console.info(`[harbour-renderer] ${data.backend} (worker)`);
       if (new URLSearchParams(location.search).has('profile')) console.info('[startup-profile]', JSON.stringify({readyMs:Math.round(performance.now()-started)}));
       disconnect = connect({
-        setTime:night => send({type:'time', night}),
+        setTime:(night,altitude) => send({type:'time', night,altitude}),
         setActive:active => send({type:'active', active}),
         setScrolling:scrolling => send({type:'scrolling', scrolling}),
         setScroll:(progress,rise) => send({type:'scroll', progress,rise}),
@@ -69,7 +69,7 @@ export function startWorkerRenderer({onFailure = () => {}, backend = 'webgpu',
     try {
       const offscreen = canvas.transferControlToOffscreen();
       worker.postMessage({type:'init', canvas:offscreen, state:{...viewport(), search,
-        hidden:document.hidden, reducedMotion:preference.matches, night:renderTime(search).night}}, [offscreen]);
+        hidden:document.hidden, reducedMotion:preference.matches, night:renderTime(search).night,altitude:renderTime(search).altitude}}, [offscreen]);
     } catch (error) { fail(error); }
   });
 }

@@ -22,8 +22,15 @@ const originalColours=new Map();world.root.traverse(object=>{
   if(object.isMesh)for(const material of Array.isArray(object.material)?object.material:[object.material])
     if(material.color)originalColours.set(material,material.color.clone());
 });
+const originalGlazing=new Map([...originalColours.keys()].filter(m=>m.isMeshPhysicalMaterial&&m.vertexColors&&m.metalness>=.65)
+  .map(m=>[m,{metalness:m.metalness,roughness:m.roughness,environment:m.envMapIntensity,version:m.version}]));
+assert.ok(originalGlazing.size>0,'Check real curtain-wall materials');
 const timeLighting=createHarbourTime(litScene,world,lighting);
 timeLighting.set(0);
+for(const [m,original]of originalGlazing){
+  assert.ok(m.metalness<original.metalness,'Daylight glass has diffuse response to the key light');
+  assert.ok(m.envMapIntensity>0&&m.roughness>=original.roughness,'Keep sky reflections with broader highlights');
+}
 const dayColours=new Map([...originalColours.keys()].map(material=>[material,material.color.clone()]));
 const nightOnly=[...timeLighting.lamps,...timeLighting.trackLights,...timeLighting.wheelUplights,
   timeLighting.wheelCabinFill,...timeLighting.tramInteriors];
@@ -33,6 +40,10 @@ timeLighting.set(1);
 assert.deepEqual(lighting.sun.position.toArray(),[-6,4,9],'Night retains the original moonlight pose');
 assert.equal(lighting.sun.shadow.intensity,1,'Gentler day shadows restore the original night strength');
 assert.equal(litScene.environmentRotation.y,0,'Night restores the original sky orientation');
+for(const [m,original]of originalGlazing){
+  assert.equal(m.metalness,original.metalness);assert.equal(m.roughness,original.roughness);assert.equal(m.envMapIntensity,original.environment,'Night restores original glass optics');
+}
+
 const waterColours=new Set([world.materials.sea,world.ocean.sides.material,world.ocean.upper.material]);
 for(const [material,colour]of originalColours)if(!waterColours.has(material))
   assert.deepEqual(material.color,colour,'Summer tints restore original night finishes, including shared batches');

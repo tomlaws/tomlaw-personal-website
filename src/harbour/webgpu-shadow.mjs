@@ -5,6 +5,10 @@ import { setSunShadowResolution } from './render-quality.mjs';
 // the sun/owned shadow node at a profile breakpoint so every camera receives
 // fresh light bindings. Ordinary frames retain the same light and pipelines.
 export function createNodeSunShadow(lighting) {
+  // The half-float VSM moments need more depth separation than WebGL's
+  // comparison atlas; the smaller bias left contour acne on lit surfaces.
+  lighting.sun.shadow.normalBias=.015;
+  lighting.sun.shadow.bias=-.0004;
   let node = new ShadowNode(lighting.sun), disposed = false;
   lighting.sun.shadow.shadowNode = node;
   return {

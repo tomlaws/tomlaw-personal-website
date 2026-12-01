@@ -14,14 +14,17 @@ function readable(candidate, foreground, background, minimum = 4.5) {
   return foreground;
 }
 
-export function harbourTheme(night) {
+export function harbourTheme(night,altitude=50) {
   const t = Math.min(1, Math.max(0, night));
-  const twilight = Math.sin(Math.PI * t) * 0.18;
-  const background = blend(
-    blend([250, 245, 232], [5, 18, 31], t),
-    [105, 98, 120],
-    twilight,
-  );
+  // Solar height warms the sky before the day/night factor changes. Travel
+  // through lilac and cream to apricot, avoiding a blue/orange grey midpoint.
+  const lowSun=Math.min(1,Math.max(0,(36-(Number.isFinite(altitude)?altitude:50))/26));
+  const phase=t+(1-t)*lowSun*lowSun*(3-2*lowSun)*.18;
+  const stops=[[0,[207,230,247]],[.06,[227,220,247]],[.12,[250,233,201]],[.25,[250,213,165]],[.40,[231,157,116]],[.85,[86,67,98]],[1,[5,18,31]]];
+  const index=stops.findIndex(stop=>stop[0]>=phase);
+  const [end,endColour]=stops[Math.max(0,index)], [start,startColour]=stops[Math.max(0,index-1)];
+  const u=end===start?0:(phase-start)/(end-start);
+  const background=blend(startColour,endColour,u*u*(3-2*u));
   // Text must not interpolate through the same grey as a dusk background.
   const lightText = luminance(background) < .179;
   let foreground = lightText ? [227,236,240] : [23,47,57];
