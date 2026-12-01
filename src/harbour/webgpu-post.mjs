@@ -10,6 +10,7 @@ import { cacheViewPass } from './cached-view-pass.mjs';
 import { createNodeStaticShading } from './webgpu-static-shading.mjs';
 import { harbourRenderProfile, scaleEffectResolution } from './render-quality.mjs';
 import { PASTEL, pastelStrength } from './pastel-grade.mjs';
+import {DAYLIGHT_GLARE} from './daylight-glare.mjs';
 
 export function createNodePostProcessing(renderer, scene, camera, {search = '', profile = harbourRenderProfile(0), staticMeshes, cacheOptions} = {}) {
   let quality = profile;
@@ -157,8 +158,8 @@ export function createNodePostProcessing(renderer, scene, camera, {search = '', 
       staticShading?.invalidate();
       invalidateAO(); invalidateDenoise(); invalidateBloom();
       const haze = T.MathUtils.smoothstep(amount, .35, .95);
-      glow.strength.value = T.MathUtils.lerp(.12, .62, amount);
-      glow.threshold.value = T.MathUtils.lerp(2.2, .70, amount);
+      glow.strength.value = T.MathUtils.lerp(new URLSearchParams(search).get('mapOnly')==='1'?DAYLIGHT_GLARE.strength:.12, .62, amount);
+      glow.threshold.value = T.MathUtils.lerp(new URLSearchParams(search).get('mapOnly')==='1'?DAYLIGHT_GLARE.threshold:2.2, .70, amount);
       glow.radius.value = T.MathUtils.lerp(.62, .90, haze);
       aoStrength.value = T.MathUtils.lerp(.25, .30, amount);
     },

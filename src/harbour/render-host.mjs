@@ -1,4 +1,4 @@
-import { harbourTime } from '../hong-kong-time.mjs';
+import { renderTime } from './render-time.mjs';
 import { connectRenderClock } from './render-clock.mjs';
 import { embeddedTopInset } from './embedded-viewport.mjs';
 import { createViewportChange } from './frame-resize.mjs';
@@ -15,7 +15,7 @@ export function createBrowserRenderHost({canvas=document.getElementById('world')
     get topInset() { return embeddedTopInset(search, viewport().width); },
     get dpr() { return viewport().dpr; }, get hidden() { return document.hidden||Boolean(signal?.aborted); },
     get reducedMotion() { return preference.matches; },
-    night: () => harbourTime().night,
+    night: () => renderTime(search).night,
     setNight(value) { document.body.classList.toggle('night', value > .55); },
     ready(backend) {
       document.documentElement.dataset.renderer = backend;
@@ -38,7 +38,7 @@ export function createBrowserRenderHost({canvas=document.getElementById('world')
       addEventListener('pagehide',callback,{once:true});signal?.addEventListener('abort',callback,{once:true});
       return ()=>{removeEventListener('pagehide',callback);signal?.removeEventListener('abort',callback);};
     },
-    connect,
+    connect:controls=>connect(controls,{search}),
   };
 }
 

@@ -1,8 +1,10 @@
 import * as T from 'three/webgpu';
 import { createCoastalLighting, DAYLIGHT } from './coastal-lighting.mjs';
+import {createSunshine} from './sunshine.mjs';
+import {createNodeSunshineMaterial} from './webgpu-sunshine.mjs';
 import { loadHarbourWorld } from './prepared-world-loader.mjs';
 import { CITY_LAYOUT as site } from './layout.mjs';
-import { fitMapCamera } from './camera-framing.mjs';
+import { fitMapCamera,fitMapOnlyCamera } from './camera-framing.mjs';
 import { homeView } from './camera-home.mjs';
 import { createHarbourTime } from './harbour-time.mjs';
 import { createRenderProfiler } from './render-profiler.mjs';
@@ -28,6 +30,7 @@ import { applyEmbeddedView } from './embedded-viewport.mjs';
 export async function startWebGPU({ host = createBrowserRenderHost(), onFailure = () => {} } = {}) {
   const canvas = host.canvas;
   const params = new URLSearchParams(host.search);
+  const mapOnly=params.get('mapOnly')==='1';
   const startupAt = performance.now();
   let stageAt = startupAt;
   const report = (name,started) => {
@@ -96,6 +99,7 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
     sunShadow.resize(harbourRenderProfile(host.width).shadowResolution);
     lighting.sun.shadow.autoUpdate = false; lighting.sun.shadow.needsUpdate = true;
     const timeLighting = createHarbourTime(scene, world, lighting);
+    const sunshine=mapOnly?createSunshine(scene,lighting,{material:createNodeSunshineMaterial()}):null;
     portHarbourMaterials(world.root, timeLighting.windowUniform, timeLighting.windowUniforms);
     const staticMeshes = staticShadingMeshes(world);
     const glazing = createMobileGlazing(world.root);
@@ -113,7 +117,7 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
     const updateShadows = createShadowSchedule();
     function pose() {
       const value = portfolioCameraPose(home, scrollAmount, host.width <= 650);
-      camera.position.copy(value.position); camera.zoom = value.zoom; look();
+      camera.position.copy(value.position); camera.zoom = mapOnly?1:value.zoom; look();
       if(portfolioFrame)fitScrollFrame(camera,world.framingPoints,portfolioFrame,host.width,host.height + host.topInset,riseTarget*value.phase,value.zoomFactor);
       applyEmbeddedView(camera,host.width,host.height,host.topInset);
       cameraDirty=false;
@@ -127,6 +131,7 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
       const bufferResized = resizeWebGpuBuffer(renderer, host.width, host.height, ratio());
       camera.position.copy(home.position); camera.zoom = 1; look();
       const fullHeight = host.height + host.topInset;
+      if(mapOnly){fitMapOnlyCamera(camera,world.framingPoints,host.width,fullHeight);portfolioFrame=undefined;pose();reflectionDirty=true;return bufferResized;}
       const aspect = host.width / fullHeight, sideSpace = host.width > 650 ? .34 : 0;
       fitMapCamera(camera, world.framingPoints, aspect * (1 - sideSpace), 1.12);
       const halfHeight = (camera.top - camera.bottom) / 2, centerX = (camera.left + camera.right) / 2;
@@ -146,6 +151,7 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
       const t = T.MathUtils.clamp(value, 0, 1), haze = T.MathUtils.smoothstep(t, .35, .95);
       if (t === lastNight) return; lastNight = t;
       timeLighting.set(t); host.setNight(t);
+      sunshine?.setTime(t);
       mirror.setNight(t);
       scene.fog.color.set('#bedfe9').lerp(new T.Color('#25384e'), t);
       scene.fog.near = T.MathUtils.lerp(70, 16, haze); scene.fog.far = T.MathUtils.lerp(240, 65, haze);
@@ -204,7 +210,7 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
       validationDevice?.removeEventListener('uncapturederror', onGPUError);
       disconnectDispose();
       disconnect();
-      post.dispose(); mirror.dispose(); sunShadow.dispose(); environment.dispose(); renderer.dispose();
+      sunshine?.dispose();post.dispose(); mirror.dispose(); sunShadow.dispose(); environment.dispose(); renderer.dispose();
       renderer.backend.device?.destroy();
     };
     let failed = false;
@@ -239,7 +245,7 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
         if(moving||cameraDirty){
           pose(); reflectionDirty = true;
         }
-        world.animate(time); timeLighting.updateSun(time,motion); timeLighting.updateNight(time,motion); lighting.update(); look(); profiler?.mark('animation');
+        world.animate(time); const sunFactor=timeLighting.updateSun(time,motion); sunshine?.update(sunFactor); timeLighting.updateNight(time,motion); lighting.update(); look(); profiler?.mark('animation');
         // Schedule the shared sun atlas before either camera consumes it.
         if (updateShadows(timestamp,motion)) lighting.sun.shadow.needsUpdate = true;
         // Match WebGL's live reflection cadence; camera and lighting changes

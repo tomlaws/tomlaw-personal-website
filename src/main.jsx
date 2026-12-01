@@ -1,11 +1,11 @@
-import React from 'react';
-import { createRoot } from 'react-dom/client';
-import Portfolio from './Portfolio.jsx';
-import '@fontsource/dm-sans/400.css';
-import '@fontsource/dm-sans/500.css';
-import '@fontsource/dm-sans/600.css';
-import './portfolio.css';
+import {isMapOnly} from './harbour/map-mode.mjs';
 
-createRoot(document.getElementById('root')).render(
-  <React.StrictMode><Portfolio /></React.StrictMode>,
-);
+if(isMapOnly(location.search)){
+  const canvas=document.createElement('canvas');
+  canvas.id='world';canvas.setAttribute('aria-hidden','true');
+  const loading=document.createElement('div');loading.id='loading';loading.hidden=true;
+  loading.setAttribute('role','alert');loading.append(document.createElement('p'));
+  document.getElementById('root').replaceWith(canvas,loading);
+  document.title='Hong Kong map — Tom Law';
+  await import('./harbour/entry.js');
+}else await import('./portfolio-entry.jsx');

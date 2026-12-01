@@ -3,9 +3,11 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { createCoastalLighting, DAYLIGHT } from './coastal-lighting.mjs';
+import {createSunshine} from './sunshine.mjs';
+import {DAYLIGHT_GLARE} from './daylight-glare.mjs';
 import { loadHarbourWorld } from './prepared-world-loader.mjs';
 import { CITY_LAYOUT as site } from './layout.mjs';
-import { fitMapCamera } from './camera-framing.mjs';
+import { fitMapCamera,fitMapOnlyCamera } from './camera-framing.mjs';
 import { homeView } from './camera-home.mjs';
 import { createWaterReflection } from './water-reflection.mjs';
 import {createEnvironmentBlend} from './environment-blend.mjs';
@@ -46,6 +48,7 @@ const cyberpunkRoute = false;
 // opening card, and leaving it up only risks the screenshot landing on its fade instead of
 // on the city behind it. A flag about how the page is being looked at, not what it does.
 const capturing = new URLSearchParams(host.search).has('capture');
+const mapOnly = new URLSearchParams(host.search).get('mapOnly')==='1';
 // The Peak Tram runs continuously while the harbour retains its composed opening pose.
 const state = { night: false, time: 0 };
 let renderer;
@@ -184,6 +187,7 @@ scene.add(world.root);
 const lighting = createCoastalLighting(scene, world);
 setSunShadowResolution(lighting.sun, harbourRenderProfile(host.width).shadowResolution);
 const timeLighting=cyberpunkRoute?null:createHarbourTime(scene,world,lighting);
+const sunshine=mapOnly?createSunshine(scene,lighting):null;
 const glazing = createMobileGlazing(world.root);
 // Glass reflects the sky, and nothing else. What a vertical facade throws back is sky: a camera
 // looking down at a wall reflects rays that leave the glass going upwards, and upwards from a
@@ -282,7 +286,7 @@ let reflectionDirty = false;
 function applyScrollCamera() {
   const pose = portfolioCameraPose(home, scrollAmount, host.width <= 650);
   camera.position.copy(pose.position);
-  camera.zoom = pose.zoom;
+  camera.zoom = mapOnly?1:pose.zoom;
   controls.update();
   if(portfolioFrame)fitScrollFrame(camera,world.framingPoints,portfolioFrame,host.width,host.height + host.topInset,riseTarget*pose.phase,pose.zoomFactor);
   if(import.meta.env.DEV){
@@ -335,6 +339,7 @@ function frameMap() {
   controls.update();
   const fullHeight = host.height + host.topInset;
   const aspect = host.width / fullHeight;
+  if(mapOnly){fitMapOnlyCamera(camera,world.framingPoints,host.width,fullHeight);portfolioFrame=undefined;return;}
   const sideSpace = host.width > 650 ? .34 : 0;
   fitMapCamera(camera, world.framingPoints, aspect * (1 - sideSpace), 1.12);
   const halfHeight = (camera.top - camera.bottom) / 2;
@@ -391,6 +396,7 @@ function setTimeOfDay(value) {
   const t=T.MathUtils.clamp(value,0,1);
   state.night=t>.55;host.setNight(t);
   timeLighting.set(t);
+  sunshine?.setTime(t);
   atmosphere.setTime(t);
   harbourMirror.setNight(t);
   const haze=T.MathUtils.smoothstep(t,.35,.95);
@@ -404,7 +410,7 @@ function setTimeOfDay(value) {
   atmosphere.setBackground(harbourTheme(t)['--background'], renderer.toneMappingExposure);
   environmentBlend.update(t);scene.environment=environmentBlend.texture;
   scene.environmentIntensity=T.MathUtils.lerp(DAYLIGHT.environment,.38,t);
-  bloom.strength=T.MathUtils.lerp(.12,.62,t);bloom.threshold=T.MathUtils.lerp(2.2,.70,t);
+  bloom.strength=T.MathUtils.lerp(mapOnly?DAYLIGHT_GLARE.strength:.12,.62,t);bloom.threshold=T.MathUtils.lerp(mapOnly?DAYLIGHT_GLARE.threshold:2.2,.70,t);
   bloom.radius=T.MathUtils.lerp(.62,.90,haze);
   activeSky={};
   for(const key of Object.keys(DAY_SKY)){
@@ -511,7 +517,8 @@ renderer.setAnimationLoop(timestamp => {
     reflectionDirty = true;
   }
   world.animate(state.time);
-  timeLighting.updateSun(state.time,motionEnabled);
+  const sunFactor=timeLighting.updateSun(state.time,motionEnabled);
+  sunshine?.update(sunFactor);
   timeLighting.updateNight(state.time,motionEnabled);
   lighting.update();
   // Mark before either view renders, while the original casters are visible.
@@ -549,6 +556,7 @@ function dispose(){
   renderer.setAnimationLoop(null);disconnectControls();
   disconnectResize(); disconnectMotion(); disconnectDispose();
   frameQueue.dispose();
+  sunshine?.dispose();
   harbourMirror.dispose();staticShading.dispose();
   environmentBlend.dispose();
   if(loadedLighting)loadedLighting.forEach(texture=>texture.dispose());

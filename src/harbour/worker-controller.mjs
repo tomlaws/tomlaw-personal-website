@@ -1,4 +1,4 @@
-import { harbourTime } from '../hong-kong-time.mjs';
+import { renderTime } from './render-time.mjs';
 import { connectRenderClock } from './render-clock.mjs';
 import { startLoadingTimeout } from '../loading-timeout.mjs';
 import { createViewportChange } from './frame-resize.mjs';
@@ -59,7 +59,7 @@ export function startWorkerRenderer({onFailure = () => {}, backend = 'webgpu',
         setActive:active => send({type:'active', active}),
         setScrolling:scrolling => send({type:'scrolling', scrolling}),
         setScroll:(progress,rise) => send({type:'scroll', progress,rise}),
-      });
+      },{search});
       resolve({dispose, backend:data.backend});
     });
     addEventListener('resize', resize); addEventListener('pagehide', dispose, {once:true});
@@ -69,7 +69,7 @@ export function startWorkerRenderer({onFailure = () => {}, backend = 'webgpu',
     try {
       const offscreen = canvas.transferControlToOffscreen();
       worker.postMessage({type:'init', canvas:offscreen, state:{...viewport(), search,
-        hidden:document.hidden, reducedMotion:preference.matches, night:harbourTime().night}}, [offscreen]);
+        hidden:document.hidden, reducedMotion:preference.matches, night:renderTime(search).night}}, [offscreen]);
     } catch (error) { fail(error); }
   });
 }

@@ -1,9 +1,11 @@
 import "./map.css";
-import { harbourTime } from '../hong-kong-time.mjs';
+import { renderTime } from './render-time.mjs';
 import { setHarbourBackdrop } from './backdrop.mjs';
 import { startWorkerRenderer } from './worker-controller.mjs';
+import {createMapTimeSlider} from './map-time-slider.mjs';
 
-setHarbourBackdrop(harbourTime().night);
+setHarbourBackdrop(renderTime().night);
+createMapTimeSlider();
 function showError(error) {
   console.error("Harbour initialization failed", error);
   const loading = document.getElementById("loading");
@@ -18,6 +20,7 @@ const requested = new URLSearchParams(location.search).get('renderer')??'webgl';
 function freshCanvas() {
   const previous = document.getElementById('world');
   const canvas = previous.cloneNode(false); previous.replaceWith(canvas);
+  canvas.removeAttribute('data-renderer');
   return canvas;
 }
 let fallbackStarted = false;
