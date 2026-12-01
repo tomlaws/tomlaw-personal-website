@@ -27,16 +27,18 @@ timeLighting.set(1);
 for(const light of nightOnly){assert.ok(light.intensity>0);assert.equal(light.visible,true,'Every original night light returns');}
 timeLighting.set(0);
 const skyBefore=lighting.sky.intensity,rimBefore=lighting.rim.intensity;
+const clearSun=lighting.sun.intensity;
+assert.ok(clearSun>4*skyBefore,'Sunny daylight has a directional key instead of dominant flat sky fill');
 lighting.sun.shadow.needsUpdate=false;
-timeLighting.updateSun(8,true);
-assert.ok(Math.abs(lighting.sun.intensity-2*.78)<1e-10);
-timeLighting.updateSun(8,true);
-assert.ok(Math.abs(lighting.sun.intensity-2*.78)<1e-10,'Cloud dimming cannot compound over successive frames');
+timeLighting.updateSun(4.5,true);
+assert.ok(Math.abs(lighting.sun.intensity-clearSun*.45)<1e-10);
+timeLighting.updateSun(4.5,true);
+assert.ok(Math.abs(lighting.sun.intensity-clearSun*.45)<1e-10,'Cloud dimming cannot compound over successive frames');
 assert.equal(lighting.sun.shadow.needsUpdate,false,'Intensity changes do not regenerate the shadow atlas');
 assert.equal(lighting.sky.intensity,skyBefore);assert.equal(lighting.rim.intensity,rimBefore,'Ambient light stays steady');
-timeLighting.updateSun(8,false);assert.equal(lighting.sun.intensity,2);
+timeLighting.updateSun(4.5,false);assert.equal(lighting.sun.intensity,clearSun);
 timeLighting.set(1);timeLighting.updateSun(8,true);assert.equal(lighting.sun.intensity,.23,'Night illumination stays at its original intensity');
-timeLighting.set(0);timeLighting.updateSun(18,true);assert.equal(lighting.sun.intensity,2);
+timeLighting.set(0);timeLighting.updateSun(12,true);assert.equal(lighting.sun.intensity,clearSun);
 const materials=new Map(),geometry=new Map();
 const appearance=material=>JSON.stringify({color:material.color?.toArray(),emissive:material.emissive?.toArray(),
   metalness:material.metalness,roughness:material.roughness,clearcoat:material.clearcoat,

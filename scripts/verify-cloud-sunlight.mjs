@@ -2,22 +2,22 @@ import assert from 'node:assert/strict';
 import {cloudSunFactor} from '../src/harbour/cloud-sunlight.mjs';
 
 assert.equal(cloudSunFactor(0),1);
-assert.equal(cloudSunFactor(2),1);
-assert.equal(cloudSunFactor(8),.78);
-assert.equal(cloudSunFactor(10),.78);
-assert.equal(cloudSunFactor(18),1,'Return fully to the original sunlight');
-assert.equal(cloudSunFactor(28),1,'Leave a clear spell between clouds');
+assert.equal(cloudSunFactor(.5),1);
+assert.ok(Math.abs(cloudSunFactor(4.5)-.45)<1e-10,'The first cloud is apparent within five animation seconds');
+assert.ok(Math.abs(cloudSunFactor(6)-.45)<1e-10);
+assert.equal(cloudSunFactor(12),1,'Return fully to the original sunlight');
+assert.equal(cloudSunFactor(20),1,'Leave a clear spell between clouds');
 for(const t of [-1,NaN,Infinity])assert.equal(cloudSunFactor(t),1);
 let previous=1,low=1;
 for(let frame=0;frame<30*3600;frame++){
   const t=frame/30,value=cloudSunFactor(t);
-  assert.ok(value>=.75&&value<=1,'The sunlight never dims more than 25% or brightens beyond the original');
-  assert.ok(Math.abs(value-previous)<.003,'No jumps or flicker, including cycle boundaries');
+  assert.ok(value>=.40&&value<=1,'Clouds block up to 60% of direct sun, while steady fill stays separate');
+  assert.ok(Math.abs(value-previous)<.009,'No jumps or flicker, including cycle boundaries');
   assert.equal(cloudSunFactor(t,1),1,'Night lighting is unchanged');
   assert.equal(cloudSunFactor(t,0,false),1,'Reduced motion keeps steady original sunlight');
   previous=value;low=Math.min(low,value);
 }
-assert.ok(low<.80);
-assert.ok(cloudSunFactor(8,.5)>cloudSunFactor(8,0),'Fade the cloud effect toward dusk');
-assert.notEqual(cloudSunFactor(8),cloudSunFactor(44),'Successive clouds have different timing/depth');
-console.log('Cloud sunlight: slow continuous 18–25% envelopes, full recovery, clear spells, irregular cycles, steady night and reduced motion passed.');
+assert.ok(low<.45);
+assert.ok(cloudSunFactor(4.5,.5)>cloudSunFactor(4.5,0),'Fade the cloud effect toward dusk');
+assert.notEqual(cloudSunFactor(4.5),cloudSunFactor(28.5),'Successive clouds have different timing/depth');
+console.log('Cloud sunlight: continuous 52–60% direct-sun envelopes, first dip within five seconds, full recovery, clear spells, irregular cycles, steady night and reduced motion passed.');

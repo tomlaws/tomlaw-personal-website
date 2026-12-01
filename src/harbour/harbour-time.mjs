@@ -3,6 +3,7 @@ import {WHEEL_LIGHT_COLOUR} from './wheel-uplights.mjs';
 import {TRAM_TRACK_LIGHTS,tramTrackLightPose} from './tram-track-mist.mjs';
 import {createNightLightBreathing,nightLightGroup} from './night-light-breathing.mjs';
 import {cloudSunFactor} from './cloud-sunlight.mjs';
+import {DAYLIGHT} from './coastal-lighting.mjs';
 
 export function createHarbourTime(scene,world,lighting){
   let sunBase=lighting.sun.intensity,solarNight=0;
@@ -150,14 +151,14 @@ export function createHarbourTime(scene,world,lighting){
     world.materials.warm.emissiveIntensity=T.MathUtils.lerp(.55,2.4,t);
     world.materials.teal.emissiveIntensity=T.MathUtils.lerp(.60,1.3,t);
     world.materials.pink.emissiveIntensity=T.MathUtils.lerp(.55,1.5,t);
-    lighting.sky.intensity=T.MathUtils.lerp(1.05,.23,t);
-    lighting.sky.color.set('#e4f1f4').lerp(new T.Color('#647dab'),t);
-    lighting.sky.groundColor.set('#cdbb97').lerp(new T.Color('#31384c'),t);
-    sunBase=T.MathUtils.lerp(2,.23,t);solarNight=t;
+    lighting.sky.intensity=T.MathUtils.lerp(DAYLIGHT.sky,.23,t);
+    lighting.sky.color.set(DAYLIGHT.skyColour).lerp(new T.Color('#647dab'),t);
+    lighting.sky.groundColor.set(DAYLIGHT.groundColour).lerp(new T.Color('#31384c'),t);
+    sunBase=T.MathUtils.lerp(DAYLIGHT.sun,.23,t);solarNight=t;
     lighting.sun.intensity=sunBase;
-    lighting.sun.color.set('#fff1d2').lerp(new T.Color('#a5b9ed'),t).lerp(new T.Color('#ffb887'),dusk*.22);
+    lighting.sun.color.set(DAYLIGHT.sunColour).lerp(new T.Color('#a5b9ed'),t).lerp(new T.Color('#ffb887'),dusk*.22);
     lighting.sun.position.set(-6,14-10*t,9);
-    lighting.rim.intensity=T.MathUtils.lerp(.38,.30,t);
+    lighting.rim.intensity=T.MathUtils.lerp(DAYLIGHT.rim,.30,t);
     lamps.forEach(light=>light.intensity=windows*5);
     windowSpill.forEach(light=>light.intensity=windows*2.8);
     peakEntrance.intensity=windows*2;

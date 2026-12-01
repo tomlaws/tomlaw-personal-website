@@ -1,5 +1,5 @@
 import * as T from 'three/webgpu';
-import { createCoastalLighting } from './coastal-lighting.mjs';
+import { createCoastalLighting, DAYLIGHT } from './coastal-lighting.mjs';
 import { loadHarbourWorld } from './prepared-world-loader.mjs';
 import { CITY_LAYOUT as site } from './layout.mjs';
 import { fitMapCamera } from './camera-framing.mjs';
@@ -153,7 +153,7 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
       scene.fog.color.set('#bedfe9').lerp(new T.Color('#25384e'), t);
       scene.fog.near = T.MathUtils.lerp(70, 16, haze); scene.fog.far = T.MathUtils.lerp(240, 65, haze);
       renderer.toneMappingExposure = T.MathUtils.lerp(.98, .72, t);
-      environment.update(t); scene.environmentIntensity = T.MathUtils.lerp(.82, .38, t);
+      environment.update(t); scene.environmentIntensity = T.MathUtils.lerp(DAYLIGHT.environment, .38, t);
       post.setTime(t); post.setBackground(harbourTheme(t)['--background']);
       mirror.updateSky(mixedSky(t)); lighting.sun.shadow.needsUpdate = true; reflectionDirty = true;
     }

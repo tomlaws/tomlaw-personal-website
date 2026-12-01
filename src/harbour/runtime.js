@@ -2,7 +2,7 @@ import * as T from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { createCoastalLighting } from './coastal-lighting.mjs';
+import { createCoastalLighting, DAYLIGHT } from './coastal-lighting.mjs';
 import { loadHarbourWorld } from './prepared-world-loader.mjs';
 import { CITY_LAYOUT as site } from './layout.mjs';
 import { fitMapCamera } from './camera-framing.mjs';
@@ -157,7 +157,7 @@ const environmentBlend=createEnvironmentBlend(renderer,dayEnvironment,nightEnvir
 scene.environment = environmentBlend.texture;
 // The glass carries its own reflection strength; this is the environment's share of it, and it is
 // the one number that decides whether a facade mirrors the sky or merely looks blue.
-scene.environmentIntensity = .82;
+scene.environmentIntensity = DAYLIGHT.environment;
 environmentGenerator?.dispose();
 // The view stands at Tsim Sha Tsui, and `camera-home.mjs` owns that pose: the camera is high and out
 // over the water off the harbour's east end, looking across at Hong Kong Island, so the
@@ -420,7 +420,7 @@ function setTimeOfDay(value) {
   renderer.toneMappingExposure=T.MathUtils.lerp(.98,.72,t);
   atmosphere.setBackground(harbourTheme(t)['--background'], renderer.toneMappingExposure);
   environmentBlend.update(t);scene.environment=environmentBlend.texture;
-  scene.environmentIntensity=T.MathUtils.lerp(.82,.38,t);
+  scene.environmentIntensity=T.MathUtils.lerp(DAYLIGHT.environment,.38,t);
   bloom.strength=T.MathUtils.lerp(.12,.62,t);bloom.threshold=T.MathUtils.lerp(2.2,.70,t);
   bloom.radius=T.MathUtils.lerp(.62,.90,haze);
   activeSky={};
