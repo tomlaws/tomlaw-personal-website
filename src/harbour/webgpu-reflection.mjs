@@ -1,3 +1,5 @@
+import {updateWaterPhase} from './water-motion.mjs';
+import {waterRippleNode} from './webgpu-water-motion.mjs';
 import {skyTint,nightWaterGain} from './atmosphere-palette.mjs';
 import { compileWebGPUView } from './startup-work.mjs';
 import * as T from 'three/webgpu';
@@ -14,6 +16,7 @@ export function createNodeWaterReflection(renderer, scene, camera, world, clippe
   const staticShading = staticMeshes ? createNodeStaticShading(scene, virtualCamera, staticMeshes,
     {parent:clippedWorld, interval:250, canCapture}) : null;
   const projection = new T.Matrix4(), projectionNode = uniform(projection);
+  const wavePhase=uniform(new T.Vector2()),waveAmount=uniform(0),waveBounds=uniform(new T.Vector3(center[0],center[1],size/2));
   const waterColour = uniform(new T.Color('#5fb6d6'));
   const reflectionAverage = uniform(.52), reflectionChroma = uniform(.54), waterBodyGain=uniform(1);
   const sky = createNodeSky(DAY_SKY);
@@ -22,7 +25,8 @@ export function createNodeWaterReflection(renderer, scene, camera, world, clippe
   const material = new T.NodeMaterial();
   material.setValues({ transparent: true, depthWrite: false, fog: false, toneMapped: false });
   material.fragmentNode = Fn(() => {
-    const screen = projectionNode.mul(vec4(positionWorld, 1));
+    const ripple=waterRippleNode(positionWorld.xz,wavePhase,waveBounds,waveAmount);
+    const screen=projectionNode.mul(vec4(positionWorld.add(vec3(ripple.x,0,ripple.y)),1));
     // TSL render-target coordinates start at the top. Its GLSL backend makes
     // the inverse correction when sampling, so this is portable to both.
     const uv = screen.xy.div(screen.w).mul(.5).add(.5).flipY();
@@ -30,7 +34,7 @@ export function createNodeWaterReflection(renderer, scene, camera, world, clippe
     const reflected = texture(target.texture, uv).rgb;
     const lum = dot(reflected, vec3(.299, .587, .114));
     const chroma = reflected.sub(vec3(lum));
-    return vec4(waterColour.mul(lum.sub(reflectionAverage).mul(.9).add(waterBodyGain)).add(chroma.mul(reflectionChroma)), .52);
+    return vec4(waterColour.mul(lum.sub(reflectionAverage).mul(.9).add(waterBodyGain.mul(ripple.z.add(1)))).add(chroma.mul(reflectionChroma)), .52);
   })();
   const mesh = new T.Mesh(new T.PlaneGeometry(size, size), material);
   mesh.rotation.x = -Math.PI / 2; mesh.position.set(center[0], level + .006, center[1]);
@@ -80,6 +84,7 @@ export function createNodeWaterReflection(renderer, scene, camera, world, clippe
   }
   return {
     mesh, update, updateSky: sky.set,
+    setTime(elapsed,motion=true){updateWaterPhase(wavePhase.value,elapsed);waveAmount.value=motion?1:0;},
     invalidate() { staticShading?.invalidate(); },
     setResolution(resolution) { target.setSize(resolution, resolution); },
     setNight(t,altitude) {

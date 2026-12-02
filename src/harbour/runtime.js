@@ -399,6 +399,7 @@ function setTimeOfDay(value,altitude) {
   timeLighting.updateNight(sharedLightTime(),!capturing&&!host.reducedMotion);
   atmosphere.setTime(t);
   harbourMirror.setNight(t,altitude);
+  harbourMirror.setTime(state.time,!capturing&&!host.reducedMotion);
   const haze=T.MathUtils.smoothstep(t,.35,.95),nightAir=nightAtmosphere(t);
   // Humid harbour air softens the far skyline more than the near waterfront.
   // Reuse material fog and bloom, avoiding extra volumetric render passes.
@@ -519,6 +520,7 @@ renderer.setAnimationLoop(timestamp => {
     reflectionDirty = true;
   }
   world.animate(state.time);
+  harbourMirror.setTime(state.time,motionEnabled);
   timeLighting.updateSun(state.time,motionEnabled);
   timeLighting.updateNight(sharedLightTime(),motionEnabled);
   lighting.update();

@@ -152,7 +152,7 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
       const t = T.MathUtils.clamp(value, 0, 1), haze = T.MathUtils.smoothstep(t, .35, .95),nightAir=nightAtmosphere(t);
       if (t === lastNight && altitude === lastAltitude) return; lastNight = t; lastAltitude = altitude;
       timeLighting.set(t,altitude);timeLighting.updateNight(sharedLightTime(),motion); host.setNight(t);
-      mirror.setNight(t,altitude);
+      mirror.setNight(t,altitude);mirror.setTime(time,motion);
       scene.fog.color.set('#bedfe9').lerp(new T.Color(nightAir.fogColour), t);
       scene.fog.near=nightAir.near;scene.fog.far=nightAir.far;
       renderer.toneMappingExposure = T.MathUtils.lerp(.98, .72, t);
@@ -246,7 +246,7 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
         if(moving||cameraDirty){
           pose(); reflectionDirty = true;
         }
-        world.animate(time); timeLighting.updateSun(time,motion); timeLighting.updateNight(sharedLightTime(),motion); lighting.update(); look(); profiler?.mark('animation');
+        world.animate(time);mirror.setTime(time,motion); timeLighting.updateSun(time,motion); timeLighting.updateNight(sharedLightTime(),motion); lighting.update(); look(); profiler?.mark('animation');
         // Schedule the shared sun atlas before either camera consumes it.
         if (updateShadows(timestamp,motion)) lighting.sun.shadow.needsUpdate = true;
         // Match WebGL's live reflection cadence; camera and lighting changes

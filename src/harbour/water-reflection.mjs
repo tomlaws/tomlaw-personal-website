@@ -1,3 +1,4 @@
+import {updateWaterPhase,waterRippleGLSL} from './water-motion.mjs';
 import {skyTint,nightWaterGain} from './atmosphere-palette.mjs';
 import * as T from 'three';
 import { compileWebGLView } from './startup-work.mjs';
@@ -42,26 +43,35 @@ export function createWaterReflection(renderer, scene, camera, {
       uAverage: { value: average },
       uChroma: { value: .6 },
       uBodyGain: { value: 1 },
+      uWavePhase: {value:new T.Vector2()},uWaveAmount:{value:0},
+      uWaveBounds:{value:new T.Vector3(center[0],center[1],size/2)},
     },
     transparent: true,
     depthWrite: false,
     vertexShader: `
       uniform mat4 uProjection;
       varying vec4 vScreen;
+      varying vec2 vWaterXZ;
       void main() {
         vec4 world = modelMatrix * vec4(position, 1.);
-        vScreen = uProjection * world;
+        vScreen = uProjection * world;vWaterXZ=world.xz;
         gl_Position = projectionMatrix * viewMatrix * world;
       }`,
     fragmentShader: `
       uniform sampler2D tReflection;
-      uniform vec3 uWater;
+      uniform vec3 uWater,uWaveBounds;
+      uniform mat4 uProjection;
+      uniform vec2 uWavePhase;
+      uniform float uWaveAmount;
       uniform float uStrength, uOpacity, uAverage, uChroma, uBodyGain;
-      varying vec4 vScreen;
+      varying vec4 vScreen;varying vec2 vWaterXZ;
+      ${waterRippleGLSL}
       void main() {
         // Sampled where the mirrored render put it, so the towers land in the water exactly where a
         // mirror would put them.
-        vec2 uv = vScreen.xy / vScreen.w * .5 + .5;
+        vec3 ripple=harbourWaterRipple(vWaterXZ,uWavePhase,uWaveBounds,uWaveAmount);
+        vec4 screen=vScreen+uProjection*vec4(ripple.x,0.,ripple.y,0.);
+        vec2 uv=screen.xy/screen.w*.5+.5;
         // Never stretch a clamped border texel across out-of-range water.
         if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))discard;
         vec3 reflected = texture2D(tReflection, uv).rgb;
@@ -77,7 +87,7 @@ export function createWaterReflection(renderer, scene, camera, {
         // only the shape.
         float lum = dot(reflected, vec3(.299, .587, .114));
         vec3 chroma = reflected - vec3(lum);
-        gl_FragColor = vec4(uWater * (uBodyGain + (lum - uAverage) * uStrength) + chroma * uStrength * uChroma, uOpacity);
+        gl_FragColor = vec4(uWater * (uBodyGain * (1. + ripple.z) + (lum - uAverage) * uStrength) + chroma * uStrength * uChroma, uOpacity);
       }`,
   });
 
@@ -176,6 +186,7 @@ export function createWaterReflection(renderer, scene, camera, {
 
   const dayWater = new T.Color(waterColor), nightWater = new T.Color('#397b9b');
   return { mesh, update, updateSky, dispose,
+    setTime(elapsed,motion=true){updateWaterPhase(material.uniforms.uWavePhase.value,elapsed);material.uniforms.uWaveAmount.value=motion?1:0;},
     invalidate(){shading?.invalidate();},
     async compile() {
       if(!prepareCamera())return;
