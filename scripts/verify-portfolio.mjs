@@ -205,6 +205,9 @@ assert.match(portfolioCSS,/\.city-surface\s*\{\s*top:\s*250px;\s*height:\s*calc\
 
 const goldenBackground=harbourTheme(.15,7)['--background-rgb'].split(',').map(Number);
 assert.ok(goldenBackground[0]>goldenBackground[2]+10&&goldenBackground[0]-goldenBackground[2]<45,'Dusk keeps a restrained warm tint rather than saturated orange');
+const afternoonTime=harbourTime(new Date('2026-12-02T07:00:00Z'));
+const afternoonBackground=harbourTheme(afternoonTime.night,afternoonTime.altitude)['--background-rgb'].split(',').map(Number);
+assert.ok(afternoonBackground[0]>afternoonBackground[1]+2&&afternoonBackground[1]>afternoonBackground[2]+4&&afternoonBackground[0]-afternoonBackground[2]<16,'3 pm carries only a faint warm tint, with stronger orange reserved for later');
 const noonBackground=harbourTheme(0)['--background-rgb'].split(',').map(Number);
 assert.ok(noonBackground[2]>noonBackground[0]+30&&noonBackground[1]>noonBackground[0]+15,'Noon sky is dreamy pastel blue');
 
@@ -213,6 +216,7 @@ for(const month of [1,4,7,12]){
   for(let minute=12*60;minute<=22*60;minute++){
     const time=harbourTime(new Date(Date.UTC(2026,month-1,1,Math.floor(minute/60)-8,minute%60)));
     const theme=harbourTheme(time.night,time.altitude),colour=theme['--background-rgb'].split(',').map(Number);
+    if(time.night<=.25)assert.ok(!(colour[0]>colour[1]+1&&colour[2]>colour[1]+1),'Daytime and afternoon skies must not pass through purple');
     const peak=Math.max(...colour);
     if(peak>=150)assert.ok((peak-Math.min(...colour))/peak<=.20,'Day/dusk backgrounds stay softly tinted rather than saturated');
     if(previous)assert.ok(colour.every((channel,i)=>Math.abs(channel-previous[i])<=8),'No abrupt background jumps across afternoon/evening or colour stops');

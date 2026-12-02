@@ -17,11 +17,11 @@ function readable(candidate, foreground, background, minimum = 4.5) {
 
 export function harbourTheme(night,altitude=50) {
   const t = Math.min(1, Math.max(0, night));
-  // Keep the solar hues, but reduce lavender/peach chroma so the sky stays
-  // a quiet website backdrop. Noon blue and the existing night remain intact.
+  // Keep noon blue, then introduce just a faint warm tint in the early afternoon.
+  // The subdued violet belongs only to the later twilight/night palette.
   const lowSun=Math.min(1,Math.max(0,(36-(Number.isFinite(altitude)?altitude:50))/26));
   const phase=t+(1-t)*lowSun*lowSun*(3-2*lowSun)*.18;
-  const stops=[[0,[207,230,247]],[.06,[233,226,244]],[.12,[245,237,222]],[.25,[242,226,207]],[.40,[220,196,180]],[.85,[84,80,96]],[1,[5,18,31]]];
+  const stops=[[0,[207,230,247]],[.025,[243,238,230]],[.12,[245,231,211]],[.25,[242,226,207]],[.40,[220,196,180]],[.85,[84,80,96]],[1,[5,18,31]]];
   const index=stops.findIndex(stop=>stop[0]>=phase);
   const [end,endColour]=stops[Math.max(0,index)], [start,startColour]=stops[Math.max(0,index-1)];
   const u=end===start?0:(phase-start)/(end-start);
