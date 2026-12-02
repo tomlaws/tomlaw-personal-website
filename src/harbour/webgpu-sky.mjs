@@ -1,3 +1,4 @@
+import {environmentBalance} from './atmosphere-palette.mjs';
 import * as T from 'three/webgpu';
 import { Fn, uniform, positionLocal, vec4, vec3, mix, smoothstep, sin, atan, pow, exp, dot, max, texture, uv } from 'three/tsl';
 import preparedAsset from './prepared-lighting-asset.json' with {type:'json'};
@@ -90,11 +91,14 @@ export async function createNodeEnvironment(renderer,{procedural=false}={}) {
 function createEnvironmentBlend(renderer,textures,disposeSources,sourceTargets=[]) {
   const target = new T.RenderTarget(textures[0].image.width,textures[0].image.height, { type: T.HalfFloatType, depthBuffer: false });
   target.texture.mapping = textures[0].mapping;
-  const amount = uniform(0), material = new T.NodeMaterial();
+  const amount = uniform(0), balance=uniform(new T.Color(1,1,1)), harmony=uniform(0), material = new T.NodeMaterial();
   material.setValues({ depthTest: false, depthWrite: false, toneMapped: false });
-  material.fragmentNode = mix(texture(textures[0], uv()), texture(textures[1], uv()), amount);
+  const radiance=mix(texture(textures[0],uv()),texture(textures[1],uv()),amount);
+  const luminance=dot(radiance.rgb,vec3(.2126,.7152,.0722));
+  material.fragmentNode=vec4(mix(radiance.rgb,vec3(luminance).mul(balance),harmony),radiance.a);
   const quad = new T.QuadMesh(material);
-  function update(value) {
+  function update(value,altitude) {
+    const tint=environmentBalance(value,altitude);balance.value.copy(tint.colour);harmony.value=tint.blend;
     amount.value = value;
     const previous = renderer.getRenderTarget();
     renderer.setRenderTarget(target); quad.render(renderer); renderer.setRenderTarget(previous);

@@ -5,6 +5,7 @@ import {createNightLightBreathing,nightLightGroup} from './night-light-breathing
 import {cloudSunFactor} from './cloud-sunlight.mjs';
 import {DAYLIGHT} from './coastal-lighting.mjs';
 import {solarColour} from './solar-colour.mjs';
+import {skyTint,nightWaterGain} from './atmosphere-palette.mjs';
 import {createSummerPalette,SUMMER_WATER} from './summer-palette.mjs';
 
 export function createHarbourTime(scene,world,lighting){
@@ -143,7 +144,7 @@ export function createHarbourTime(scene,world,lighting){
   for(const light of [...trackLights,...tramInteriors])breathing.bind(light,'intensity','tram');
   for(const material of wheelMist)breathing.bind(material,'opacity','wheel');
   for(const material of trackMist)breathing.bind(material,'opacity','tram');
-  const waterBase=world.materials.sea.emissiveIntensity;
+  const waterBase=world.materials.sea.emissiveIntensity,waterSideBase=world.ocean.sides.material.emissiveIntensity;
   const waterMaterials=[world.materials.sea,world.ocean.sides.material,world.ocean.upper.material];
   const waterDayColours=SUMMER_WATER.map(colour=>new T.Color(colour));
   const waterNightColours=['#35677c','#35677c','#528fa7'].map(colour=>new T.Color(colour));
@@ -151,14 +152,15 @@ export function createHarbourTime(scene,world,lighting){
     breathing.restore();
     const t=T.MathUtils.clamp(amount,0,1);
     summerPalette.set(t);
+    const atmosphere=skyTint(t,altitude);
     const windows=T.MathUtils.smoothstep(t,.30,.85);night.value=windows;
     for(const state of windowUniforms.values())state.value=windows;
     world.materials.warm.emissiveIntensity=T.MathUtils.lerp(.55,2.4,t);
     world.materials.teal.emissiveIntensity=T.MathUtils.lerp(.60,1.3,t);
     world.materials.pink.emissiveIntensity=T.MathUtils.lerp(.55,1.5,t);
     lighting.sky.intensity=T.MathUtils.lerp(DAYLIGHT.sky,.23,t);
-    lighting.sky.color.set(DAYLIGHT.skyColour).lerp(new T.Color('#647dab'),t);
-    lighting.sky.groundColor.set(DAYLIGHT.groundColour).lerp(new T.Color('#31384c'),t);
+    lighting.sky.color.set(DAYLIGHT.skyColour).lerp(new T.Color('#647dab'),t).lerp(atmosphere.colour,atmosphere.warmth*.32);
+    lighting.sky.groundColor.set(DAYLIGHT.groundColour).lerp(new T.Color('#31384c'),t).lerp(atmosphere.colour,atmosphere.warmth*.15);
     sunBase=T.MathUtils.lerp(DAYLIGHT.sun,.23,t);solarNight=t;
     lighting.sun.intensity=sunBase;
     solarColour(t,altitude,lighting.sun.color);
@@ -195,8 +197,12 @@ export function createHarbourTime(scene,world,lighting){
     world.materials.bocFrame.emissiveIntensity=windows*2;
     world.materials.bocMast.emissiveIntensity=windows*2.5;
     world.materials.peakFascia.emissiveIntensity=0;
-    world.materials.sea.emissiveIntensity=waterBase*(1-t*.8);
-    waterMaterials.forEach((material,index)=>material.color.copy(waterDayColours[index]).lerp(waterNightColours[index],t));
+    const waterGain=nightWaterGain(t);
+    world.materials.sea.emissiveIntensity=waterBase*(1-t*.8)*waterGain;
+    world.ocean.sides.material.emissiveIntensity=waterSideBase*waterGain;
+    const waterSky=atmosphere;
+    waterMaterials.forEach((material,index)=>material.color.copy(waterDayColours[index]).lerp(waterNightColours[index],t)
+      .lerp(waterSky.colour,waterSky.warmth*[.10,.07,.32][index]).multiplyScalar(waterGain));
     breathing.capture(t);breathing.update(lastElapsed,lastMotion);
   }
   function updateSun(elapsed,motion=true){

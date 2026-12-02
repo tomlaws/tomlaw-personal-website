@@ -1,3 +1,4 @@
+import {harmoniseWaterSky} from './atmosphere-palette.mjs';
 import * as T from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -394,7 +395,7 @@ function setTimeOfDay(value,altitude) {
   state.night=t>.55;host.setNight(t);
   timeLighting.set(t,altitude);
   atmosphere.setTime(t);
-  harbourMirror.setNight(t);
+  harbourMirror.setNight(t,altitude);
   const haze=T.MathUtils.smoothstep(t,.35,.95);
   // Humid harbour air softens the far skyline more than the near waterfront.
   // Reuse material fog and bloom, avoiding extra volumetric render passes.
@@ -404,7 +405,7 @@ function setTimeOfDay(value,altitude) {
   // than weakening their light source below the glow threshold.
   renderer.toneMappingExposure=T.MathUtils.lerp(.98,.72,t);
   atmosphere.setBackground(harbourTheme(t,altitude)['--background'], renderer.toneMappingExposure);
-  environmentBlend.update(t);scene.environment=environmentBlend.texture;
+  environmentBlend.update(t,altitude);scene.environment=environmentBlend.texture;
   scene.environmentIntensity=T.MathUtils.lerp(DAYLIGHT.environment,.38,t);
   bloom.strength=T.MathUtils.lerp(.12,.62,t);bloom.threshold=T.MathUtils.lerp(2.2,.70,t);
   bloom.radius=T.MathUtils.lerp(.62,.90,haze);
@@ -415,6 +416,7 @@ function setTimeOfDay(value,altitude) {
     else activeSky[key]=T.MathUtils.lerp(DAY_SKY[key],NIGHT_SKY[key],t);
   }
   activeSky.sunDirection=lighting.sun.position.toArray();
+  harmoniseWaterSky(activeSky,t,altitude);
   harbourMirror.updateSky();
   const label=t<.18?'Day':t<.42?'Late afternoon':t<.70?'Dusk':t<.90?'Evening':'Midnight';
   renderer.shadowMap.needsUpdate=true;

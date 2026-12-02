@@ -204,7 +204,7 @@ assert.doesNotMatch(portfolioJS,/createMobileGesture|IntersectionObserver|comman
 assert.match(portfolioCSS,/\.city-surface\s*\{\s*top:\s*250px;\s*height:\s*calc\(100% - 250px\)/,'Mobile canvas leaves the unused area unrendered');
 
 const goldenBackground=harbourTheme(.15,7)['--background-rgb'].split(',').map(Number);
-assert.ok(goldenBackground[0]>goldenBackground[2]+50,'Late afternoon has a distinctly apricot background');
+assert.ok(goldenBackground[0]>goldenBackground[2]+10&&goldenBackground[0]-goldenBackground[2]<45,'Dusk keeps a restrained warm tint rather than saturated orange');
 const noonBackground=harbourTheme(0)['--background-rgb'].split(',').map(Number);
 assert.ok(noonBackground[2]>noonBackground[0]+30&&noonBackground[1]>noonBackground[0]+15,'Noon sky is dreamy pastel blue');
 
@@ -213,6 +213,8 @@ for(const month of [1,4,7,12]){
   for(let minute=12*60;minute<=22*60;minute++){
     const time=harbourTime(new Date(Date.UTC(2026,month-1,1,Math.floor(minute/60)-8,minute%60)));
     const theme=harbourTheme(time.night,time.altitude),colour=theme['--background-rgb'].split(',').map(Number);
+    const peak=Math.max(...colour);
+    if(peak>=150)assert.ok((peak-Math.min(...colour))/peak<=.20,'Day/dusk backgrounds stay softly tinted rather than saturated');
     if(previous)assert.ok(colour.every((channel,i)=>Math.abs(channel-previous[i])<=8),'No abrupt background jumps across afternoon/evening or colour stops');
     const background=relativeLuminance(theme['--background']);
     for(const key of ['--foreground','--muted']){

@@ -1,3 +1,4 @@
+import {harmoniseWaterSky} from './atmosphere-palette.mjs';
 import * as T from 'three/webgpu';
 import { createCoastalLighting, DAYLIGHT } from './coastal-lighting.mjs';
 import { loadHarbourWorld } from './prepared-world-loader.mjs';
@@ -149,13 +150,13 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
       const t = T.MathUtils.clamp(value, 0, 1), haze = T.MathUtils.smoothstep(t, .35, .95);
       if (t === lastNight && altitude === lastAltitude) return; lastNight = t; lastAltitude = altitude;
       timeLighting.set(t,altitude); host.setNight(t);
-      mirror.setNight(t);
+      mirror.setNight(t,altitude);
       scene.fog.color.set('#bedfe9').lerp(new T.Color('#25384e'), t);
       scene.fog.near = T.MathUtils.lerp(70, 16, haze); scene.fog.far = T.MathUtils.lerp(240, 65, haze);
       renderer.toneMappingExposure = T.MathUtils.lerp(.98, .72, t);
-      environment.update(t); scene.environmentIntensity = T.MathUtils.lerp(DAYLIGHT.environment, .38, t);
+      environment.update(t,altitude); scene.environmentIntensity = T.MathUtils.lerp(DAYLIGHT.environment, .38, t);
       post.setTime(t); post.setBackground(harbourTheme(t,altitude)['--background']);
-      mirror.updateSky({...mixedSky(t),sunDirection:lighting.sun.position.toArray()}); lighting.sun.shadow.needsUpdate = true; reflectionDirty = true;
+      mirror.updateSky(harmoniseWaterSky({...mixedSky(t),sunDirection:lighting.sun.position.toArray()},t,altitude)); lighting.sun.shadow.needsUpdate = true; reflectionDirty = true;
     }
     resize(); world.animate(0); lighting.update(); setTime(host.night(),host.solarAltitude?.());
     stage('materials-and-lights');

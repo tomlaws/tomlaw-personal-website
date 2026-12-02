@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {Scene, OrthographicCamera, Vector3} from 'three';
+import {Scene, OrthographicCamera, Vector3, Color} from 'three';
 import {readSceneData} from '../src/harbour/scene-codec.mjs';
 import {restorePreparedWorld} from '../src/harbour/prepared-world.mjs';
 import {createMobileGlazing} from '../src/harbour/mobile-glazing.mjs';
@@ -8,9 +8,11 @@ import {createReflectionSchedule} from '../src/harbour/frame-pacing.mjs';
 import {createWaterReflection} from '../src/harbour/water-reflection.mjs';
 import {createNodeWaterReflection} from '../src/harbour/webgpu-reflection.mjs';
 import {ClippingGroup} from 'three/webgpu';
-import {createCoastalLighting} from '../src/harbour/coastal-lighting.mjs';
+import {createCoastalLighting,DAYLIGHT} from '../src/harbour/coastal-lighting.mjs';
 import {createHarbourTime} from '../src/harbour/harbour-time.mjs';
 import {HOME_OFFSET} from '../src/harbour/camera-home.mjs';
+import {SUMMER_WATER} from '../src/harbour/summer-palette.mjs';
+import {skyTint,harmoniseWaterSky,environmentBalance,nightWaterGain} from '../src/harbour/atmosphere-palette.mjs';
 
 const asset=JSON.parse(await readFile('src/harbour/world-asset.json'));
 const data=await readSceneData(new Response(await readFile('public/world/'+asset.file)));
@@ -51,6 +53,31 @@ for(const light of nightOnly){assert.ok(light.intensity>0);assert.equal(light.vi
 timeLighting.set(0);
 timeLighting.set(0);
 for(const [material,colour]of dayColours)assert.deepEqual(material.color,colour,'Repeated day/night updates do not compound palette changes');
+assert.equal(nightWaterGain(0),1);assert.equal(nightWaterGain(.65),1,'Approved day and dusk water remain unchanged');
+assert.equal(nightWaterGain(1),.75,'Night water receives a restrained luminance reduction');
+let lastGain=1;for(let i=0;i<=1000;i++){const gain=nightWaterGain(i/1000);assert.ok(gain<=lastGain&&Math.abs(gain-lastGain)<.002,'Night water fades smoothly');lastGain=gain;}
+const seaMaterials=[world.materials.sea,world.ocean.sides.material,world.ocean.upper.material];
+const seaNoon=seaMaterials.map(m=>m.color.clone()),seaVersions=seaMaterials.map(m=>m.version);
+timeLighting.set(.15,7);
+const untintedFill=new Color(DAYLIGHT.skyColour).lerp(new Color('#647dab'),.15);
+assert.ok(lighting.sky.color.r/lighting.sky.color.b>untintedFill.r/untintedFill.b,'Building fill follows the warm sky instead of retaining an icy cast');
+const duskBalance=environmentBalance(.15,7);
+assert.ok(duskBalance.blend>0&&duskBalance.blend<.5,'Dusk tempers environment chroma without replacing reflected detail');
+assert.ok(Math.abs(duskBalance.colour.r*.2126+duskBalance.colour.g*.7152+duskBalance.colour.b*.0722-1)<1e-10,'Environment colour balance preserves luminance');
+assert.equal(environmentBalance(0,50).blend,0);assert.equal(environmentBalance(1,-20).blend,0,'No noon or night environment grade');
+const untintedDusk=new Color(SUMMER_WATER[0]).lerp(new Color('#35677c'),.15);
+assert.ok(world.materials.sea.color.r/world.materials.sea.color.b>untintedDusk.r/untintedDusk.b,'Dusk water picks up the warm sky rather than staying isolated cyan');
+assert.ok(world.materials.sea.color.b>world.materials.sea.color.r,'Warm reflections retain blue water depth');
+assert.equal(skyTint(0,50).warmth,0);assert.equal(skyTint(1,-20).warmth,0,'No day/night endpoint recolouring');
+const reflectedSky={zenith:'#3f8ed4',horizon:'#f2ead9',ground:'#8fb2c4',cloudColor:'#ffffff',sunColor:'#fff8e2',sunDirection:[-6,14,9]};
+harmoniseWaterSky(reflectedSky,.15,7);
+assert.equal(reflectedSky.sunColor,'#fff8e2','Broad sky tint does not add a sun hotspot');
+assert.deepEqual(reflectedSky.sunDirection,[-6,14,9]);
+timeLighting.set(0,50);
+for(let i=0;i<seaMaterials.length;i++){
+  assert.deepEqual(seaMaterials[i].color,seaNoon[i],'Returning to noon restores its approved water colour');
+  assert.equal(seaMaterials[i].version,seaVersions[i],'Water tint does not recompile materials');
+}
 const skyBefore=lighting.sky.intensity,rimBefore=lighting.rim.intensity;
 const clearSun=lighting.sun.intensity;
 assert.ok(lighting.sun.shadow.intensity<.7,'Daytime cast shadows stay gentle');
@@ -134,6 +161,9 @@ for(const backend of ['webgl','webgpu']){
     scene.add(world.root);
     mirror=createWaterReflection(renderer,scene,camera,{level:world.ocean.level,size:world.worldSize,center:world.worldCenter,resolution:512});
   }
+  const mirrorVersion=mirror.mesh.material.version;
+  mirror.setNight(.15,7);mirror.setNight(0,50);
+  assert.equal(mirror.mesh.material.version,mirrorVersion,'Dusk reflection tint reuses the existing material');
   const schedule=createReflectionSchedule();
   for(let frame=0;frame<240;frame++){
     world.animate(frame/30);

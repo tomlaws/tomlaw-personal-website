@@ -1,3 +1,4 @@
+import {skyTint,nightWaterGain} from './atmosphere-palette.mjs';
 import * as T from 'three';
 import { compileWebGLView } from './startup-work.mjs';
 import { createStaticShadingCache } from './static-shading-cache.mjs';
@@ -40,6 +41,7 @@ export function createWaterReflection(renderer, scene, camera, {
       uOpacity: { value: opacity },
       uAverage: { value: average },
       uChroma: { value: .6 },
+      uBodyGain: { value: 1 },
     },
     transparent: true,
     depthWrite: false,
@@ -54,7 +56,7 @@ export function createWaterReflection(renderer, scene, camera, {
     fragmentShader: `
       uniform sampler2D tReflection;
       uniform vec3 uWater;
-      uniform float uStrength, uOpacity, uAverage, uChroma;
+      uniform float uStrength, uOpacity, uAverage, uChroma, uBodyGain;
       varying vec4 vScreen;
       void main() {
         // Sampled where the mirrored render put it, so the towers land in the water exactly where a
@@ -75,7 +77,7 @@ export function createWaterReflection(renderer, scene, camera, {
         // only the shape.
         float lum = dot(reflected, vec3(.299, .587, .114));
         vec3 chroma = reflected - vec3(lum);
-        gl_FragColor = vec4(uWater * (1. + (lum - uAverage) * uStrength) + chroma * uStrength * uChroma, uOpacity);
+        gl_FragColor = vec4(uWater * (uBodyGain + (lum - uAverage) * uStrength) + chroma * uStrength * uChroma, uOpacity);
       }`,
   });
 
@@ -182,8 +184,10 @@ export function createWaterReflection(renderer, scene, camera, {
       await duringReflection(()=>compileWebGLView(renderer,scene,virtualCamera,target));
     },
     setResolution(resolution) { target.setSize(resolution, resolution); },
-    setNight(t) {
-      material.uniforms.uWater.value.copy(dayWater).lerp(nightWater, t);
+    setNight(t,altitude) {
+      const sky=skyTint(t,altitude);
+      material.uniforms.uWater.value.copy(dayWater).lerp(nightWater,t).lerp(sky.colour,sky.warmth*.38);
+      material.uniforms.uBodyGain.value=nightWaterGain(t);
       material.uniforms.uAverage.value=T.MathUtils.lerp(average,.12,t);
       material.uniforms.uChroma.value=T.MathUtils.lerp(.6,.28,t);
     } };

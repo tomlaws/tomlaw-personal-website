@@ -1,3 +1,4 @@
+import {skyTint,nightWaterGain} from './atmosphere-palette.mjs';
 import { compileWebGPUView } from './startup-work.mjs';
 import * as T from 'three/webgpu';
 import { Fn, uniform, positionWorld, vec4, vec3, color, texture, dot, any, lessThan, greaterThan, If, Discard } from 'three/tsl';
@@ -14,7 +15,7 @@ export function createNodeWaterReflection(renderer, scene, camera, world, clippe
     {parent:clippedWorld, interval:250, canCapture}) : null;
   const projection = new T.Matrix4(), projectionNode = uniform(projection);
   const waterColour = uniform(new T.Color('#5fb6d6'));
-  const reflectionAverage = uniform(.52), reflectionChroma = uniform(.54);
+  const reflectionAverage = uniform(.52), reflectionChroma = uniform(.54), waterBodyGain=uniform(1);
   const sky = createNodeSky(DAY_SKY);
   // This is an unlit water composite, not a basic material: MeshBasic's
   // automatic scene-environment multiplication would darken the mirror twice.
@@ -29,7 +30,7 @@ export function createNodeWaterReflection(renderer, scene, camera, world, clippe
     const reflected = texture(target.texture, uv).rgb;
     const lum = dot(reflected, vec3(.299, .587, .114));
     const chroma = reflected.sub(vec3(lum));
-    return vec4(waterColour.mul(lum.sub(reflectionAverage).mul(.9).add(1)).add(chroma.mul(reflectionChroma)), .52);
+    return vec4(waterColour.mul(lum.sub(reflectionAverage).mul(.9).add(waterBodyGain)).add(chroma.mul(reflectionChroma)), .52);
   })();
   const mesh = new T.Mesh(new T.PlaneGeometry(size, size), material);
   mesh.rotation.x = -Math.PI / 2; mesh.position.set(center[0], level + .006, center[1]);
@@ -81,9 +82,11 @@ export function createNodeWaterReflection(renderer, scene, camera, world, clippe
     mesh, update, updateSky: sky.set,
     invalidate() { staticShading?.invalidate(); },
     setResolution(resolution) { target.setSize(resolution, resolution); },
-    setNight(t) {
+    setNight(t,altitude) {
       staticShading?.invalidate();
-      waterColour.value.set('#5fb6d6').lerp(new T.Color('#397b9b'), t);
+      const tint=skyTint(t,altitude);
+      waterColour.value.set('#5fb6d6').lerp(new T.Color('#397b9b'),t).lerp(tint.colour,tint.warmth*.38);
+      waterBodyGain.value=nightWaterGain(t);
       reflectionAverage.value=T.MathUtils.lerp(.52,.12,t);
       reflectionChroma.value=T.MathUtils.lerp(.54,.252,t);
     },
