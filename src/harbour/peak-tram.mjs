@@ -253,13 +253,13 @@ export function createPeakTram({ fixed, root, materials: m, route, landRise }) {
     joint.name='Flexible inter-car gangway';
     return { g, cabins, joint, branch, u: 0, direction: 1 };
   });
-  const {animate,progress,cycle,travel,dwell,phase}=bindPeakTramMotion({route,moving,cars,cabinScale,wheelContact});
+  const {animate,progress,cycle,travel,dwell,phase,setOperating,service}=bindPeakTramMotion({route,moving,cars,cabinScale,wheelContact});
   function clearForTrees(x, z, radius = .5) {
     if (route.closest(x, z).distance < 1.28 + radius) return false;
     return true;
   }
   animate(0);
-  return { route, track, moving, cars, stations, animate, progress, cycle, travel, dwell, phase,
+  return { route, track, moving, cars, stations, animate, progress, cycle, travel, dwell, phase,setOperating,service,
     clearForTrees, railCurves, gauge, wheelContact, carLength: 2.74, carWidth: .69, frame };
 }
 
@@ -279,8 +279,31 @@ export function bindPeakTramMotion({route,moving,cars,cabinScale=new T.Vector3(1
     if (t < leg + dwell) return { fraction: 1, direction: 0 };
     return { fraction: .5 + .5 * Math.cos(Math.PI * (t - leg - dwell) / travel), direction: -1 };
   }
+  const service={operating:true,parked:false};
+  let configured=false,offset=0,lastRaw=0,lastEffective,stopAt=null;
+  function setOperating(operating){
+    const next=Boolean(operating);if(configured&&next===service.operating)return;
+    const first=!configured,current=lastEffective??lastRaw+offset;configured=true;
+    if(next){
+      if(!service.operating)offset=current-lastRaw;
+      service.operating=true;stopAt=null;
+    }else{
+      service.operating=false;
+      if(first)stopAt=-phase;
+      else{
+        const state=progress(current),start=Math.floor((current+phase)/cycle)*cycle-phase;
+        stopAt=state.direction===0?current:state.direction>0?start+travel+dwell:start+cycle;
+      }
+    }
+    animate(lastRaw);
+  }
   function animate(time) {
-    const state = progress(time);
+    lastRaw=time;
+    const effective=service.operating?time+offset:Math.min(time+offset,stopAt);
+    service.parked=!service.operating&&effective===stopAt;
+    if(!service.operating&&effective===lastEffective)return;
+    lastEffective=effective;
+    const state = progress(effective);
     cars.forEach((car, i) => {
       const fraction = i ? 1 - state.fraction : state.fraction;
       car.u = T.MathUtils.lerp(route.minU, route.maxU, fraction);
@@ -314,5 +337,5 @@ export function bindPeakTramMotion({route,moving,cars,cabinScale=new T.Vector3(1
     });
     moving.updateMatrixWorld(true);
   }
-  return {animate,progress,cycle,travel,dwell,phase,frame};
+  return {animate,progress,cycle,travel,dwell,phase,frame,setOperating,service};
 }

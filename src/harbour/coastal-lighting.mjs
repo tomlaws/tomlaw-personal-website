@@ -6,7 +6,7 @@ export const DAYLIGHT = Object.freeze({
   sun: 4.0, sky: .60, rim: .18, environment: .56,
   shadowIntensity: .55,
   sunPosition: Object.freeze([-18, 22, -4]),
-  sunColour: '#ffe7b5', skyColour: '#dce8f5', groundColour: '#d4c5b8',
+  sunColour: '#ffe7b5', skyColour: '#e9edf0', groundColour: '#dfcfb8',
   rimColour: '#ffeedc',
 });
 

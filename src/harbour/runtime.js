@@ -1,3 +1,4 @@
+import {peakTramOperating} from './peak-tram-service.mjs';
 import {nightAtmosphere} from './night-atmosphere.mjs';
 import {sharedLightTime} from './night-light-breathing.mjs';
 import {harmoniseWaterSky} from './atmosphere-palette.mjs';
@@ -391,7 +392,9 @@ function setNight(night) {
   harbourMirror.setNight(Number(night));
   harbourMirror.updateSky();
 }
-function setTimeOfDay(value,altitude) {
+function setTimeOfDay(value,altitude,clock) {
+  timeLighting.setClock(clock??host.clock?.());
+  world.peakTram.setOperating(peakTramOperating(clock??host.clock?.()??'12:00:00'));
   staticShading.invalidate();harbourMirror.invalidate();
   const t=T.MathUtils.clamp(value,0,1);
   state.night=t>.55;host.setNight(t);
@@ -425,7 +428,7 @@ function setTimeOfDay(value,altitude) {
   const label=t<.18?'Day':t<.42?'Late afternoon':t<.70?'Dusk':t<.90?'Evening':'Midnight';
   renderer.shadowMap.needsUpdate=true;
 }
-setTimeOfDay(host.night(),host.solarAltitude?.());
+setTimeOfDay(host.night(),host.solarAltitude?.(),host.clock?.());
 // Let supported drivers compile materials in parallel instead of blocking the
 // first visible frame on all landmark shaders at once.
 // Warm the actual linear HDR and clipped reflection variants. Compiling for
@@ -458,7 +461,7 @@ const disconnectMotion = host.onMotion(() => {
 });
 const disconnectControls=host.connect({
   isReady:()=>firstFrameReady,
-  setTime(value,altitude) { setTimeOfDay(value,altitude); reflectionDirty = true; },
+  setTime(value,altitude,clock) { setTimeOfDay(value,altitude,clock); reflectionDirty = true; },
   setProject(group) { timeLighting.setProject(group,sharedLightTime());staticShading.invalidate();harbourMirror.invalidate();reflectionDirty=true; },
   setActive(value) { portfolioActive = value; if (value) reflectionDirty = true; },
   setScrolling(value) { scrolling = value; },

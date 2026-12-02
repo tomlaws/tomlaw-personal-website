@@ -1,3 +1,4 @@
+import {peakTramBoundaryDelay} from './harbour/peak-tram-service.mjs';
 import {startWorkerRenderer} from './harbour/worker-controller.mjs';
 import {startMainHarbour} from './harbour-main.mjs';
 import {connectHarbourActivity} from './harbour-activity.mjs';
@@ -42,11 +43,12 @@ export function startInlineHarbour({surface,hero,search,onReady,onRecovering=()=
     const connect=value=>{
       if(!alive())return ()=>{};
       controls=value;
-      const update=()=>{if(!document.hidden&&alive()){const now=harbourTime();value.setTime(now.night,now.altitude);}};
+      let boundary;
+      const update=()=>{if(!document.hidden&&alive()){const now=harbourTime();value.setTime(now.night,now.altitude,now.clock);clearTimeout(boundary);boundary=setTimeout(update,peakTramBoundaryDelay(now.iso)+25);}};
       const timer=setInterval(update,30_000);document.addEventListener('visibilitychange',update);
       update();if(projectGroup)controls.setProject?.(projectGroup);activity.sync();
       if(attempt.thread==='worker')ready();
-      return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange',update);if(controls===value)controls=undefined;};
+      return ()=>{clearInterval(timer);clearTimeout(boundary);document.removeEventListener('visibilitychange',update);if(controls===value)controls=undefined;};
     };
     stopTimeout=startLoadingTimeout(()=>fail(new Error('City renderer startup timed out'),token),{timeoutMs:90_000});
     Promise.resolve().then(()=>{

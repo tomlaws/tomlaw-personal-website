@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {windowScheduleTime,windowIsOn} from './window-occupancy.mjs';
 import {WHEEL_LIGHT_COLOUR} from './wheel-uplights.mjs';
 import {TRAM_TRACK_LIGHTS,tramTrackLightPose} from './tram-track-mist.mjs';
 import {createNightLightBreathing,nightLightGroup} from './night-light-breathing.mjs';
@@ -12,17 +13,21 @@ export function createHarbourTime(scene,world,lighting){
   const summerPalette=createSummerPalette(world);
   const nightSunPosition=new T.Vector3(-6,4,9);
   let sunBase=lighting.sun.intensity,solarNight=0;
+  const occupancyUniform={value:1};
+  const scheduledWindows=new Set();
   const night={value:0},windowUniforms=new Map(),breathing=createNightLightBreathing();
   let lastElapsed=0,lastMotion=true;
   const materials=new Set(),softWindows=new Set();
   world.root.traverse(object=>{if(object.isMesh)for(const material of Array.isArray(object.material)?object.material:[object.material]){
     if(material.isMeshStandardMaterial&&object.geometry.attributes.harbourEmission)materials.add(material);
     if(object.geometry.attributes.harbourLightUV)softWindows.add(material);
+    if(object.geometry.attributes.harbourOccupancy)scheduledWindows.add(material);
   }});
   for(const material of materials){
     const windowState={value:0};windowUniforms.set(material,windowState);
     const soften=softWindows.has(material);
     const wheelRange=material.userData.wheelUplightRange;
+    const scheduled=scheduledWindows.has(material);
     material.onBeforeCompile=shader=>{
       shader.uniforms.harbourNight=windowState;
       shader.vertexShader='attribute vec3 harbourEmission;varying vec3 vHarbourEmission;\n'+shader.vertexShader;
@@ -31,6 +36,12 @@ export function createHarbourTime(scene,world,lighting){
       shader.fragmentShader='uniform float harbourNight;varying vec3 vHarbourEmission;\n'+shader.fragmentShader;
       shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
         totalEmissiveRadiance+=vHarbourEmission*harbourNight;`);
+      if(scheduled){
+        shader.uniforms.harbourOccupancyTime=occupancyUniform;
+        shader.vertexShader='attribute vec2 harbourOccupancy;uniform float harbourOccupancyTime;\n'+shader.vertexShader;
+        shader.vertexShader=shader.vertexShader.replace('vHarbourEmission=harbourEmission;',
+          'vHarbourEmission=harbourEmission;vHarbourEmission*=1.-step(harbourOccupancy.x,harbourOccupancyTime)*(1.-step(harbourOccupancy.y,harbourOccupancyTime));');
+      }
       if(soften){
         shader.vertexShader='attribute vec2 harbourLightUV;attribute float harbourRoundWindow;varying vec2 vHarbourLightUV;varying float vHarbourRoundWindow;\n'+shader.vertexShader;
         shader.vertexShader=shader.vertexShader.replace('vHarbourEmission=harbourEmission;',
@@ -53,8 +64,13 @@ export function createHarbourTime(scene,world,lighting){
           'totalEmissiveRadiance+=vHarbourEmission*harbourNight*mix(1.,.65,smoothstep(harbourWheelRange.x,harbourWheelRange.y,vWheelWorldY));');
       }
     };
-    material.customProgramCacheKey=()=> 'harbour-original-glazing-light-v5-'+soften+'-'+Boolean(wheelRange);material.needsUpdate=true;
+    material.customProgramCacheKey=()=> 'harbour-original-glazing-light-v6-'+soften+'-'+Boolean(wheelRange)+'-'+scheduled;material.needsUpdate=true;
   }
+  world.root.traverse(object=>{
+    if(!object.isMesh||object.geometry.hasAttribute('harbourOccupancy'))return;
+    if((Array.isArray(object.material)?object.material:[object.material]).some(material=>scheduledWindows.has(material)))
+      object.geometry.setAttribute('harbourOccupancy',new T.Float32BufferAttribute(new Float32Array(object.geometry.attributes.position.count*2).fill(1),2));
+  });
   const lamps=(world.root.userData.streetLamps??[]).map(position=>{
     const light=new T.PointLight('#ffdfb5',0,4.5,2);light.position.copy(position);scene.add(light);return light;
   });
@@ -203,13 +219,20 @@ export function createHarbourTime(scene,world,lighting){
     const waterSky=atmosphere;
     waterMaterials.forEach((material,index)=>material.color.copy(waterDayColours[index]).lerp(waterNightColours[index],t)
       .lerp(waterSky.colour,waterSky.warmth*[.10,.07,.32][index]).multiplyScalar(waterGain));
-    breathing.capture(t);breathing.update(lastElapsed,lastMotion);
+    breathing.capture(t);updateNight(lastElapsed,lastMotion);
   }
   function updateSun(elapsed,motion=true){
     const factor=cloudSunFactor(elapsed,solarNight,motion);
     lighting.sun.intensity=sunBase*factor;
     return factor;
   }
-  function updateNight(elapsed,motion=true){lastElapsed=elapsed;lastMotion=motion;breathing.update(elapsed,motion);}
-  return {set,updateSun,updateNight,setProject(group,elapsed){breathing.setProject(group,elapsed);updateNight(elapsed,lastMotion);},windowUniform:night,windowUniforms,lamps,wheelUplights,wheelCabinFill,tramInteriors,trackLights};
+  function updateNight(elapsed,motion=true){
+    lastElapsed=elapsed;lastMotion=motion;breathing.update(elapsed,motion);
+    windowSpill.forEach((light,i)=>{if(!windowIsOn(windowSpillSources[i].schedule,occupancyUniform.value))light.intensity=0;});
+  }
+  function setClock(clock){
+    const next=windowScheduleTime(clock);if(next===occupancyUniform.value)return false;
+    occupancyUniform.value=next;updateNight(lastElapsed,lastMotion);return true;
+  }
+  return {set,setClock,occupancyUniform,updateSun,updateNight,setProject(group,elapsed){breathing.setProject(group,elapsed);updateNight(elapsed,lastMotion);},windowUniform:night,windowUniforms,lamps,wheelUplights,wheelCabinFill,tramInteriors,trackLights};
 }

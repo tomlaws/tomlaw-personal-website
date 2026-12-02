@@ -21,7 +21,7 @@ export function harbourTheme(night,altitude=50) {
   // The subdued violet belongs only to the later twilight/night palette.
   const lowSun=Math.min(1,Math.max(0,(36-(Number.isFinite(altitude)?altitude:50))/26));
   const phase=t+(1-t)*lowSun*lowSun*(3-2*lowSun)*.18;
-  const stops=[[0,[207,230,247]],[.025,[243,238,230]],[.12,[245,231,211]],[.25,[242,226,207]],[.40,[220,196,180]],[.85,[84,80,96]],[1,[5,18,31]]];
+  const stops=[[0,[214,232,244]],[.025,[243,238,230]],[.12,[245,231,211]],[.25,[242,226,207]],[.40,[220,196,180]],[.85,[84,80,96]],[1,[5,18,31]]];
   const index=stops.findIndex(stop=>stop[0]>=phase);
   const [end,endColour]=stops[Math.max(0,index)], [start,startColour]=stops[Math.max(0,index-1)];
   const u=end===start?0:(phase-start)/(end-start);

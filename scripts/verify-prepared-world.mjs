@@ -129,10 +129,10 @@ for(let index=0;index<actual.length;index++){
       for(let i=0;i<av.length;i++)assert.ok(Math.abs(DataUtils.fromHalfFloat(av[i])-bv[i])<=.002,`${a.name} ${key}: half precision`);
       continue;
     }
-    if (actualAttribute.normalized && ['normal','uv','harbourLightUV','harbourRoundWindow'].includes(key)) {
+    if (actualAttribute.normalized && ['normal','uv','harbourLightUV','harbourRoundWindow','harbourOccupancy'].includes(key)) {
       assert.equal(actualAttribute.count,attribute.count,`${a.name} ${key}: unchanged vertex count`);
       for(let vertex=0;vertex<attribute.count;vertex++)for(let component=0;component<attribute.itemSize;component++)
-        assert.ok(Math.abs(actualAttribute.getComponent(vertex,component)-attribute.getComponent(vertex,component)) <= (key==='normal'?1/127:1/255),`${a.name} ${key}: normalized precision`);
+        assert.ok(Math.abs(actualAttribute.getComponent(vertex,component)-attribute.getComponent(vertex,component)) <= (key==='normal'?1/127:key==='harbourOccupancy'?1/65535:1/255),`${a.name} ${key}: normalized precision`);
       continue;
     }
     assert.equal(av.byteLength,bv.byteLength,`${a.name} ${key} byte length`);

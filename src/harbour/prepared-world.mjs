@@ -103,7 +103,7 @@ export function restorePreparedWorld({scene,world:data,exactMaterials,transforms
     },
   };
   root.userData.streetLamps=data.streetLamps.map(point=>new T.Vector3(...point));
-  root.userData.windowSpillSources=data.windowSpillSources.map(({position,colour,buildingName})=>({position:new T.Vector3(...position),colour:new T.Color().fromArray(colour),buildingName}));
+  root.userData.windowSpillSources=data.windowSpillSources.map(({position,colour,buildingName,schedule})=>({position:new T.Vector3(...position),colour:new T.Color().fromArray(colour),buildingName,schedule}));
   root.userData.animateShips=animateShips;
   const palette=Object.fromEntries(Object.entries(data.materials).map(([key,id])=>[key,materials.get(id)]));
   const world={root,materials:palette,buildings,cars,boats,trees,observationWheel,peakTram,road,

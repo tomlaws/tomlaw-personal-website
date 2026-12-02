@@ -1048,13 +1048,15 @@ export function createWorld({ models = null } = {}) {
       if(position.y>landRise+2.5||bounds.max.y-bounds.min.y>1.2)return;
       const outward=position.clone().sub(centre);outward.y=0;
       if(outward.length()<.2||outward.normalize().dot(coast)<.6)return;
-      const colour=new T.Color();let peak=0;
+      const colour=new T.Color();let peak=0,peakIndex=0;
       for(let i=0;i<emission.count;i++){
         const r=emission.getX(i),g=emission.getY(i),b=emission.getZ(i),brightness=Math.max(r,g,b);
-        if(brightness>peak){peak=brightness;colour.setRGB(r,g,b);}
+        if(brightness>peak){peak=brightness;peakIndex=i;colour.setRGB(r,g,b);}
       }
       colour.multiplyScalar(1/peak).lerp(new T.Color('#ffffff'),.08);
-      candidates.push({position:position.addScaledVector(outward,.20),colour,buildingName:building.name});
+      const occupancy=object.geometry.attributes.harbourOccupancy;
+      const schedule=occupancy?[occupancy.getX(peakIndex),occupancy.getY(peakIndex)]:[1,1];
+      candidates.push({position:position.addScaledVector(outward,.20),colour,buildingName:building.name,schedule});
     });
     candidates.sort((a,b)=>a.position.y-b.position.y);
     if(candidates.length&&root.userData.windowSpillSources.length<4)root.userData.windowSpillSources.push(candidates[0]);

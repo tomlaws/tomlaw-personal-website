@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {windowSchedule} from './window-occupancy.mjs';
 import {splitGlazingAtFloors} from './glazing-floors.mjs';
 
 const interiorPalettes={
@@ -29,6 +30,9 @@ export function prepareGlazingLight(mesh,{opaqueBand=false,floorCuts=[],building
   // GLTFLoader sanitizes the Blender names to underscores. Recognize both
   // forms so these portholes never receive the rectangular window mask.
   const roundWindow=buildingName==='Jardine House'&&/recessed[_ ]+circular[_ ]+glass/i.test(mesh.name);
+  if(!roundWindow&&mesh.geometry.index){
+    const indexed=mesh.geometry;mesh.geometry=indexed.toNonIndexed();indexed.dispose();
+  }
   const strength=excluded||(boc&&continuous)?0:1.10;
   // Equal emitting-channel strength keeps the shared bloom response consistent
   // across colours and glazing opacity, without changing daytime glass.
@@ -54,7 +58,8 @@ export function prepareGlazingLight(mesh,{opaqueBand=false,floorCuts=[],building
     circularPane={up:axes[0],across:axes[1],size:paneSize,min:geometry.boundingBox.min.toArray(),flip:mesh.matrixWorld.elements[axes[0]*4+1]<0};
   }
   const point=new T.Vector3(),face=new T.Vector3(),normalMatrix=new T.Matrix3().getNormalMatrix(mesh.matrixWorld);
-  const emission=[],lightUV=[];
+  const emission=[],lightUV=[],occupancy=[],schedules=new Map();
+  const triangleFace=new T.Vector3();let direction;
   for(let i=0;i<position.count;i++){
     point.fromBufferAttribute(position,i).applyMatrix4(mesh.matrixWorld);
     face.fromBufferAttribute(normal,i).applyMatrix3(normalMatrix).normalize();
@@ -65,6 +70,16 @@ export function prepareGlazingLight(mesh,{opaqueBand=false,floorCuts=[],building
       floorColours.set(floor,colours[Math.floor((noise-Math.floor(noise))*colours.length)]);
     }
     const colour=floorColours.get(floor);
+    // Each existing pane/floor face is one room group, including round windows.
+    // Keep its vertices on the same schedule so switching never paints gradients.
+    if(roundWindow)direction='pane';
+    else if(i%3===0){
+      triangleFace.set(normal.getX(i)+normal.getX(i+1)+normal.getX(i+2),normal.getY(i)+normal.getY(i+1)+normal.getY(i+2),normal.getZ(i)+normal.getZ(i+1)+normal.getZ(i+2)).applyMatrix3(normalMatrix);
+      direction=Math.abs(triangleFace.x)>Math.abs(triangleFace.z)?(triangleFace.x>0?'east':'west'):(triangleFace.z>0?'north':'south');
+    }
+    const room=`${floor}:${direction}`;
+    if(!schedules.has(room))schedules.set(room,strength===0?[1,1]:windowSchedule(`${buildingName}:${mesh.name}:${bounds.min.toArray().map(v=>v.toFixed(3))}:${room}`));
+    occupancy.push(...schedules.get(room));
     let up=T.MathUtils.clamp((point.y-(band?.lo??bounds.min.y))/Math.max(band?band.hi-band.lo:height,.01),0,1);
     const axis=Math.abs(face.x)>Math.abs(face.z)?'z':'x';
     let across=T.MathUtils.clamp((point[axis]-bounds.min[axis])/Math.max(size[axis],.01),0,1);
@@ -82,6 +97,7 @@ export function prepareGlazingLight(mesh,{opaqueBand=false,floorCuts=[],building
   }
   geometry.setAttribute('harbourEmission',new T.Float32BufferAttribute(emission,3));
   // Separate coordinates for diffusion, retaining the model's reflection UVs.
+  geometry.setAttribute('harbourOccupancy',new T.Float32BufferAttribute(occupancy,2));
   geometry.setAttribute('harbourLightUV',new T.Float32BufferAttribute(lightUV,2));
   geometry.setAttribute('harbourRoundWindow',new T.Float32BufferAttribute(new Float32Array(position.count).fill(roundWindow?1:0),1));
 }

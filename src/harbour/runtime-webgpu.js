@@ -1,3 +1,4 @@
+import {peakTramOperating} from './peak-tram-service.mjs';
 import {nightAtmosphere} from './night-atmosphere.mjs';
 import {sharedLightTime} from './night-light-breathing.mjs';
 import {harmoniseWaterSky} from './atmosphere-palette.mjs';
@@ -100,7 +101,7 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
     sunShadow.resize(harbourRenderProfile(host.width).shadowResolution);
     lighting.sun.shadow.autoUpdate = false; lighting.sun.shadow.needsUpdate = true;
     const timeLighting = createHarbourTime(scene, world, lighting);
-    portHarbourMaterials(world.root, timeLighting.windowUniform, timeLighting.windowUniforms);
+    portHarbourMaterials(world.root, timeLighting.windowUniform, timeLighting.windowUniforms,timeLighting.occupancyUniform);
     const staticMeshes = staticShadingMeshes(world);
     const glazing = createMobileGlazing(world.root);
     let reflectionUpdated = false;
@@ -148,9 +149,14 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
     const pendingResize=createFrameResize(resize);
     const requestResize=()=>{pendingResize.request();reflectionDirty=true;};
     let lastAltitude;
-    function setTime(value,altitude) {
+    function setTime(value,altitude,clock) {
+      const occupancyChanged=timeLighting.setClock(clock??host.clock?.());
+      world.peakTram.setOperating(peakTramOperating(clock??host.clock?.()??'12:00:00'));
       const t = T.MathUtils.clamp(value, 0, 1), haze = T.MathUtils.smoothstep(t, .35, .95),nightAir=nightAtmosphere(t);
-      if (t === lastNight && altitude === lastAltitude) return; lastNight = t; lastAltitude = altitude;
+      if(t===lastNight&&altitude===lastAltitude){
+        if(occupancyChanged){post.invalidateLighting();mirror.invalidate();reflectionDirty=true;}
+        return;
+      } lastNight = t; lastAltitude = altitude;
       timeLighting.set(t,altitude);timeLighting.updateNight(sharedLightTime(),motion); host.setNight(t);
       mirror.setNight(t,altitude);mirror.setTime(time,motion);
       scene.fog.color.set('#bedfe9').lerp(new T.Color(nightAir.fogColour), t);
@@ -160,7 +166,7 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
       post.setTime(t); post.setBackground(harbourTheme(t,altitude)['--background']);
       mirror.updateSky(harmoniseWaterSky({...mixedSky(t),sunDirection:lighting.sun.position.toArray()},t,altitude)); lighting.sun.shadow.needsUpdate = true; reflectionDirty = true;
     }
-    resize(); world.animate(0); lighting.update(); setTime(host.night(),host.solarAltitude?.());
+    resize(); world.animate(0); lighting.update(); setTime(host.night(),host.solarAltitude?.(),host.clock?.());
     stage('materials-and-lights');
     // Warm the actual HDR/clipped targets, with bounded asynchronous driver work.
     // Avoid both a giant first-submit compilation spike and unused canvas variants.

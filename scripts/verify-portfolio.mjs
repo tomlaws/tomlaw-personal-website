@@ -209,7 +209,7 @@ const afternoonTime=harbourTime(new Date('2026-12-02T07:00:00Z'));
 const afternoonBackground=harbourTheme(afternoonTime.night,afternoonTime.altitude)['--background-rgb'].split(',').map(Number);
 assert.ok(afternoonBackground[0]>afternoonBackground[1]+2&&afternoonBackground[1]>afternoonBackground[2]+4&&afternoonBackground[0]-afternoonBackground[2]<16,'3 pm carries only a faint warm tint, with stronger orange reserved for later');
 const noonBackground=harbourTheme(0)['--background-rgb'].split(',').map(Number);
-assert.ok(noonBackground[2]>noonBackground[0]+30&&noonBackground[1]>noonBackground[0]+15,'Noon sky is dreamy pastel blue');
+assert.ok(noonBackground[2]>noonBackground[0]+24&&noonBackground[1]>noonBackground[0]+12,'Noon sky is dreamy pastel blue');
 
 for(const month of [1,4,7,12]){
   let previous;

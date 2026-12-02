@@ -25,8 +25,13 @@ export function harmoniseWaterSky(sky,night,altitude){
 // levels, reflected detail and luminance rather than repainting the facades.
 export function environmentBalance(night,altitude){
   const {colour,warmth}=skyTint(night,altitude);
-  const luminance=colour.r*.2126+colour.g*.7152+colour.b*.0722;
-  return {colour:colour.multiplyScalar(1/Math.max(luminance,.001)),blend:warmth*.42};
+  // Warm-white daylight exists even under a blue noon backdrop. Sunset adds
+  // to that base; the original full-night environment returns unchanged.
+  const daylight=1-MathUtils.smoothstep(night,.45,.95);
+  const base=.16*daylight*(1-warmth),dusk=warmth*.42,blend=base+dusk;
+  const balance=new Color('#fff1df').lerp(colour,blend>0?dusk/blend:0);
+  const luminance=balance.r*.2126+balance.g*.7152+balance.b*.0722;
+  return {colour:balance.multiplyScalar(1/Math.max(luminance,.001)),blend};
 }
 
 // Ease in only after the approved warm dusk has passed. Dimming the water

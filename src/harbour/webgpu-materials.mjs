@@ -1,12 +1,12 @@
 import { Float32BufferAttribute, InstancedBufferAttribute } from 'three';
 import {
-  attribute, reference, materialColor, materialEmissive, positionLocal,
+  attribute, reference, varying, materialColor, materialEmissive, positionLocal,
   vec3, float, min, mix, smoothstep, length, step, positionWorld,
 } from 'three/tsl';
 
 // Preserve the original material objects: lighting/animation keeps updating
 // those objects, and both renderer backends read the same live properties.
-export function portHarbourMaterials(root, nightState, windowStates) {
+export function portHarbourMaterials(root, nightState, windowStates, occupancyState={value:1}) {
   prepareNodeAttributes(root);
   const features = new Map();
   root.traverse(object => {
@@ -14,6 +14,7 @@ export function portHarbourMaterials(root, nightState, windowStates) {
     for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
       const flags = features.get(material) ?? { emission: false, soft: false, vehicle: false, ferry: false };
       flags.emission ||= !!object.geometry.attributes.harbourEmission;
+      flags.scheduled ||= !!object.geometry.attributes.harbourOccupancy;
       flags.soft ||= !!object.geometry.attributes.harbourLightUV;
       flags.vehicle ||= !!object.geometry.attributes.vehicleLightUV;
       flags.ferry ||= material.name === 'Star Ferry warm passenger glazing';
@@ -37,7 +38,14 @@ export function portHarbourMaterials(root, nightState, windowStates) {
         const [bottom,top]=material.userData.wheelUplightRange;
         diffusion=diffusion.mul(mix(float(1),float(.65),smoothstep(bottom,top,positionWorld.y)));
       }
-      emission = emission.add(attribute('harbourEmission', 'vec3').mul(night).mul(diffusion));
+      let source=attribute('harbourEmission','vec3');
+      if(flags.scheduled){
+        const schedule=attribute('harbourOccupancy','vec2'),time=reference('value','float',occupancyState);
+        const on=step(schedule.x,time).mul(step(schedule.y,time).oneMinus()).oneMinus();
+        // Two comparisons per vertex, never a random function per pixel/frame.
+        source=varying(source.mul(on),'vScheduledHarbourEmission');
+      }
+      emission = emission.add(source.mul(night).mul(diffusion));
     }
     if (flags.vehicle) {
       const lightUV = attribute('vehicleLightUV', 'vec2');
@@ -66,6 +74,7 @@ export function portHarbourMaterials(root, nightState, windowStates) {
     for (const material of materials) {
       const flags = features.get(material);
       if (flags?.emission) ensure('harbourEmission', 3);
+      if(flags?.scheduled&&!object.geometry.hasAttribute('harbourOccupancy'))object.geometry.setAttribute('harbourOccupancy',new Float32BufferAttribute(new Float32Array(count*2).fill(1),2));
       if (flags?.soft) { ensure('harbourLightUV', 2); ensure('harbourRoundWindow', 1); }
       if (flags?.vehicle) { ensure('vehicleLightUV', 2); ensure('vehicleLightGain', 1); }
     }

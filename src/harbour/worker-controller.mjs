@@ -55,7 +55,7 @@ export function startWorkerRenderer({onFailure = () => {}, backend = 'webgpu',
       console.info(`[harbour-renderer] ${data.backend} (worker)`);
       if (new URLSearchParams(location.search).has('profile')) console.info('[startup-profile]', JSON.stringify({readyMs:Math.round(performance.now()-started)}));
       disconnect = connect({
-        setTime:(night,altitude) => send({type:'time', night,altitude}),
+        setTime:(night,altitude,clock) => send({type:'time', night,altitude,clock}),
         setProject:group=>send({type:'project',group}),
         setActive:active => send({type:'active', active}),
         setScrolling:scrolling => send({type:'scrolling', scrolling}),
@@ -68,9 +68,9 @@ export function startWorkerRenderer({onFailure = () => {}, backend = 'webgpu',
     stopTimeout = startLoadingTimeout(() => fail(new Error('Render worker startup timed out')),
       {timeoutMs:45_000});
     try {
-      const offscreen = canvas.transferControlToOffscreen();
+      const offscreen = canvas.transferControlToOffscreen(),now=renderTime(search);
       worker.postMessage({type:'init', canvas:offscreen, state:{...viewport(), search,
-        hidden:document.hidden, reducedMotion:preference.matches, night:renderTime(search).night,altitude:renderTime(search).altitude}}, [offscreen]);
+        hidden:document.hidden, reducedMotion:preference.matches, night:now.night,altitude:now.altitude,clock:now.clock}}, [offscreen]);
     } catch (error) { fail(error); }
   });
 }

@@ -119,7 +119,7 @@ const metadata={
   road:{parameters:{x:-5.65,startZ:world.worldBounds.minZ,turnZ:4,endX:world.worldBounds.maxX,radius:1.2,y:.235},width:world.road.width,laneOffset:world.road.laneOffset,closed:false,crossings:[]},
   framingPoints:world.framingPoints.map(point=>point.toArray()),
   streetLamps:world.root.userData.streetLamps.map(point=>point.toArray()),
-  windowSpillSources:world.root.userData.windowSpillSources.map(({position,colour,buildingName})=>({position:position.toArray(),colour:colour.toArray(),buildingName})),
+  windowSpillSources:world.root.userData.windowSpillSources.map(({position,colour,buildingName,schedule})=>({position:position.toArray(),colour:colour.toArray(),buildingName,schedule})),
   worldSize:world.worldSize,worldWidth:world.worldWidth,worldDepth:world.worldDepth,worldCenter:world.worldCenter,worldBounds:world.worldBounds,statistics:world.statistics,
 };
 // BufferGeometryLoader must load existing vertex data rather than reconstructing
@@ -149,7 +149,7 @@ for (const geometry of scene.geometries) {
     attribute.type='Uint16Array';
     attribute.float16=true;
   }
-  for (const name of ['normal', 'uv', 'harbourLightUV', 'harbourRoundWindow']) {
+  for (const name of ['normal', 'uv', 'harbourLightUV', 'harbourRoundWindow', 'harbourOccupancy']) {
     const attribute = geometry.data.attributes[name];
     if (!attribute || attribute.type !== 'Float32Array' || attribute.normalized) continue;
     const min = name === 'normal' ? -1 : 0;

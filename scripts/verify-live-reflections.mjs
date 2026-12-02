@@ -64,7 +64,8 @@ assert.ok(lighting.sky.color.r/lighting.sky.color.b>untintedFill.r/untintedFill.
 const duskBalance=environmentBalance(.15,7);
 assert.ok(duskBalance.blend>0&&duskBalance.blend<.5,'Dusk tempers environment chroma without replacing reflected detail');
 assert.ok(Math.abs(duskBalance.colour.r*.2126+duskBalance.colour.g*.7152+duskBalance.colour.b*.0722-1)<1e-10,'Environment colour balance preserves luminance');
-assert.equal(environmentBalance(0,50).blend,0);assert.equal(environmentBalance(1,-20).blend,0,'No noon or night environment grade');
+const noonBalance=environmentBalance(0,50);assert.ok(noonBalance.blend>0&&noonBalance.blend<.25&&noonBalance.colour.r>noonBalance.colour.b,'Noon already has a restrained warm-white environment');
+assert.equal(environmentBalance(1,-20).blend,0,'Night environment stays unchanged');
 const untintedDusk=new Color(SUMMER_WATER[0]).lerp(new Color('#35677c'),.15);
 assert.ok(world.materials.sea.color.r/world.materials.sea.color.b>untintedDusk.r/untintedDusk.b,'Dusk water picks up the warm sky rather than staying isolated cyan');
 assert.ok(world.materials.sea.color.b>world.materials.sea.color.r,'Warm reflections retain blue water depth');

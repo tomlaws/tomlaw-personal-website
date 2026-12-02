@@ -125,8 +125,8 @@ try {
   const diagnostics=[];
   const success=startWorkerRenderer({canvas:new Canvas(),backend:'webgl',onDiagnostic:(label,data)=>diagnostics.push({label,data}),connect:value=>{workerControls=value;return ()=>{};}});
   workers.at(-1).emit('message',{data:{type:'ready',backend:'webgl'}});
-  const renderer=await success;workerControls.setTime(0,19);
-  assert.deepEqual(workers.at(-1).messages.at(-1),{type:'time',night:0,altitude:19},'Workers receive solar height even while the day/night value stays unchanged');
+  const renderer=await success;workerControls.setTime(0,19,'15:00:00');
+  assert.deepEqual(workers.at(-1).messages.at(-1),{type:'time',night:0,altitude:19,clock:'15:00:00'},'Workers receive solar height even while the day/night value stays unchanged');
   workerControls.setProject('hkcec');
   assert.deepEqual(workers.at(-1).messages.at(-1),{type:'project',group:'hkcec'},'Project focus reaches the renderer through direct worker controls');
   workerControls.setScrolling(true);
