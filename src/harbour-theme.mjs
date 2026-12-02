@@ -1,3 +1,4 @@
+import {nightAtmosphere} from './harbour/night-atmosphere.mjs';
 const blend = (a, b, t) =>
   a.map((value, i) => Math.round(value + (b[i] - value) * t));
 const rgb = (values) => values.join(", ");
@@ -32,6 +33,7 @@ export function harbourTheme(night,altitude=50) {
   const muted = readable(lightText?[137,164,183]:[58,83,95],foreground,background);
   const accent = readable(lightText?[115,214,219]:[12,99,111],foreground,background,3);
   return {
+    "--harbour-mist": String(nightAtmosphere(t).mist),
     "--background": `rgb(${rgb(background)})`,
     "--background-rgb": rgb(background),
     "--foreground": `rgb(${rgb(foreground)})`,

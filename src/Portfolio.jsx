@@ -4,6 +4,7 @@ import { harbourTheme } from "./harbour-theme.mjs";
 import github from "./data/github-repositories.json";
 import { HongKongClock } from './HongKongClock.jsx';
 import { startInlineHarbour } from './inline-harbour.mjs';
+import {createPageAtmosphere,projectLightGroup} from './page-atmosphere.mjs';
 
 const base = import.meta.env.BASE_URL;
 const profile = "https://github.com/tomlaws";
@@ -87,6 +88,12 @@ export default function Portfolio() {
   const citySurface = useRef(null);
   const firstMapFrame = useRef(false);
   const hero = useRef(null);
+  const connectionRef=useRef(null),pageAtmosphere=useRef(null),activeProject=useRef(null),clockRef=useRef(clock);
+  clockRef.current=clock;
+  useEffect(()=>{
+    const atmosphere=createPageAtmosphere({night:()=>clockRef.current.night});pageAtmosphere.current=atmosphere;
+    return ()=>{atmosphere.dispose();if(pageAtmosphere.current===atmosphere)pageAtmosphere.current=null;};
+  },[]);
   useEffect(()=>{
     if(!scrollDiagnostics)return;
     let disposed=false,tool;
@@ -121,8 +128,27 @@ export default function Portfolio() {
     const connection = startInlineHarbour({...options,surface:citySurface.current,search:mapQuery,
       onDiagnostic:scrollDiagnostics?(label,data)=>scrollDiagnostics.observe(label,data):undefined,
       onRecovering(){setReady(false);}});
-    return () => connection.dispose();
+    connectionRef.current=connection;
+    if(activeProject.current)connection.setProject(projectLightGroup(activeProject.current.name));
+    return () => {connection.dispose();if(connectionRef.current===connection)connectionRef.current=null;};
   }, [mapAttempt]);
+  function wakeProject(name,card,replay=false){
+    if(!name&&!activeProject.current)return;
+    if(!replay&&activeProject.current?.name===name&&activeProject.current?.card===card)return;
+    activeProject.current=name?{name,card}:null;
+    const group=name?projectLightGroup(name):null;
+    connectionRef.current?.setProject(group);pageAtmosphere.current?.setProject(card,group);
+  }
+  const projectEvents=name=>({
+    'data-harbour-project':name,
+    onPointerEnter:event=>{if(event.pointerType!=='touch')wakeProject(name,event.currentTarget);},
+    onPointerLeave:event=>{if(event.pointerType!=='touch'&&!event.currentTarget.contains(document.activeElement))wakeProject(null);},
+    onPointerDown:event=>{if(event.pointerType==='touch')wakeProject(name,event.currentTarget,true);},
+    onPointerCancel:()=>wakeProject(null),
+    onFocus:event=>wakeProject(name,event.currentTarget),
+    onBlur:event=>{if(!event.currentTarget.contains(event.relatedTarget))wakeProject(null);},
+  });
+  useEffect(()=>{wakeProject(null);},[query,filter]);
   function retryMap() {
     setMapError(false);
     setReady(false);
@@ -130,6 +156,7 @@ export default function Portfolio() {
   }
   useEffect(() => {
     const style = harbourTheme(night,altitude);
+    pageAtmosphere.current?.sync();
     for (const [key, value] of Object.entries(style)) {
       if (key.startsWith("--"))
         document.documentElement.style.setProperty(key, value);
@@ -160,7 +187,7 @@ export default function Portfolio() {
       <header className="site-header">
         <a className="wordmark" href="#" aria-label="Tom Law home">
           tom<span>law</span>
-          <i />
+          <i data-harbour-pulse="ifc" aria-hidden="true" />
         </a>
         <nav aria-label="Main navigation">
           <a href="#work">Work</a>
@@ -182,7 +209,7 @@ export default function Portfolio() {
           </div>
           <div className="intro-copy">
             <p className="eyebrow">
-              <span className="location-mark" />
+              <span className="location-mark" data-harbour-pulse="city" aria-hidden="true" />
               22.2845° N · 114.1589° E
             </p>
             <h1 id="intro-title">
@@ -243,7 +270,8 @@ export default function Portfolio() {
                   data = labels[name],
                   homepage = data.website || repo?.homepage;
                 return (
-                  <article className="featured-project" key={name}>
+                  <article className="featured-project" key={name} {...projectEvents(name)}>
+                    <span className="project-light" aria-hidden="true" />
                     <div className="project-index">
                       0{index + 1}
                       <Code />
@@ -364,7 +392,8 @@ export default function Portfolio() {
             </p>
             <div className="repo-list">
               {matches.map((repo) => (
-                <article className="repo-row" key={repo.name}>
+                <article className="repo-row" key={repo.name} {...projectEvents(repo.name)}>
+                  <span className="project-light" aria-hidden="true" />
                   <Code />
                   <div className="repo-info">
                     <h3>

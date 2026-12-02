@@ -1,3 +1,5 @@
+import {nightAtmosphere} from './night-atmosphere.mjs';
+import {sharedLightTime} from './night-light-breathing.mjs';
 import {harmoniseWaterSky} from './atmosphere-palette.mjs';
 import * as T from 'three/webgpu';
 import { createCoastalLighting, DAYLIGHT } from './coastal-lighting.mjs';
@@ -147,12 +149,12 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
     const requestResize=()=>{pendingResize.request();reflectionDirty=true;};
     let lastAltitude;
     function setTime(value,altitude) {
-      const t = T.MathUtils.clamp(value, 0, 1), haze = T.MathUtils.smoothstep(t, .35, .95);
+      const t = T.MathUtils.clamp(value, 0, 1), haze = T.MathUtils.smoothstep(t, .35, .95),nightAir=nightAtmosphere(t);
       if (t === lastNight && altitude === lastAltitude) return; lastNight = t; lastAltitude = altitude;
-      timeLighting.set(t,altitude); host.setNight(t);
+      timeLighting.set(t,altitude);timeLighting.updateNight(sharedLightTime(),motion); host.setNight(t);
       mirror.setNight(t,altitude);
-      scene.fog.color.set('#bedfe9').lerp(new T.Color('#25384e'), t);
-      scene.fog.near = T.MathUtils.lerp(70, 16, haze); scene.fog.far = T.MathUtils.lerp(240, 65, haze);
+      scene.fog.color.set('#bedfe9').lerp(new T.Color(nightAir.fogColour), t);
+      scene.fog.near=nightAir.near;scene.fog.far=nightAir.far;
       renderer.toneMappingExposure = T.MathUtils.lerp(.98, .72, t);
       environment.update(t,altitude); scene.environmentIntensity = T.MathUtils.lerp(DAYLIGHT.environment, .38, t);
       post.setTime(t); post.setBackground(harbourTheme(t,altitude)['--background']);
@@ -196,6 +198,7 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
     const disconnectMotion = host.onMotion(onMotion), disconnectResize = host.onResize(requestResize);
     const disconnect = host.connect({
       setTime,
+      setProject(group) { timeLighting.setProject(group,sharedLightTime());post.invalidateLighting();mirror.invalidate();reflectionDirty=true; },
       setActive(value) { active = value; if (value) reflectionDirty = true; },
       setScrolling(value) { scrolling = value; },
       setScroll(value,rise=0) { scrollTarget = motion ? value : 0; riseTarget=motion?rise:0; cameraDirty=true; reflectionDirty=true; },
@@ -243,7 +246,7 @@ export async function startWebGPU({ host = createBrowserRenderHost(), onFailure 
         if(moving||cameraDirty){
           pose(); reflectionDirty = true;
         }
-        world.animate(time); timeLighting.updateSun(time,motion); timeLighting.updateNight(time,motion); lighting.update(); look(); profiler?.mark('animation');
+        world.animate(time); timeLighting.updateSun(time,motion); timeLighting.updateNight(sharedLightTime(),motion); lighting.update(); look(); profiler?.mark('animation');
         // Schedule the shared sun atlas before either camera consumes it.
         if (updateShadows(timestamp,motion)) lighting.sun.shadow.needsUpdate = true;
         // Match WebGL's live reflection cadence; camera and lighting changes

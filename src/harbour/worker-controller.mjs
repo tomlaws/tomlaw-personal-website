@@ -56,6 +56,7 @@ export function startWorkerRenderer({onFailure = () => {}, backend = 'webgpu',
       if (new URLSearchParams(location.search).has('profile')) console.info('[startup-profile]', JSON.stringify({readyMs:Math.round(performance.now()-started)}));
       disconnect = connect({
         setTime:(night,altitude) => send({type:'time', night,altitude}),
+        setProject:group=>send({type:'project',group}),
         setActive:active => send({type:'active', active}),
         setScrolling:scrolling => send({type:'scrolling', scrolling}),
         setScroll:(progress,rise) => send({type:'scroll', progress,rise}),

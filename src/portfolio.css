@@ -1108,3 +1108,19 @@ h2 {
     width: 100%;
   }
 }
+
+/* A static continuation of the harbour air; no blur or moving page overlay. */
+.page-content {
+  background-image:radial-gradient(ellipse at 75% 0%,rgba(105,134,155,calc(var(--harbour-mist,0) * .08)),transparent 65%),
+    radial-gradient(ellipse at 5% 28%,rgba(247,216,171,calc(var(--harbour-mist,0) * .025)),transparent 55%);
+}
+.hk-phase { font-size:10px;letter-spacing:.02em;white-space:nowrap;color:var(--muted);text-transform:none; }
+.wordmark i,.live-dot,.location-mark { box-shadow:0 0 12px rgba(247,216,171,calc(var(--harbour-mist,0) * .42)); }
+.featured-project,.repo-row { position:relative; }
+.project-light {
+  position:absolute;inset:5px -12px;pointer-events:none;opacity:0;border-radius:12px;
+  border:1px solid rgba(234,204,163,.35);
+  background:radial-gradient(ellipse at 12% 50%,rgba(234,204,163,.075),transparent 70%);
+  box-shadow:0 0 20px rgba(234,204,163,.035);
+}
+@media(max-width:650px){.hk-phase{font-size:10px}.project-light{inset:5px -8px}}

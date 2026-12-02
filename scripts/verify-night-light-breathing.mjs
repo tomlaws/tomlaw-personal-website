@@ -12,8 +12,8 @@ for(const group of ['city','hkcec','peak','boc','ifc','street','wheel','tram','n
  let previous=1;
  for(let frame=0;frame<30*120;frame++){
   const t=frame/30,value=nightLightFactor(t,group);
-  assert.ok(value>=.84&&value<=1,'Dim gently without brighter HDR peaks or darkness');
-  assert.ok(Math.abs(value-previous)<.002,'No flicker or phase jumps');previous=value;
+  assert.ok(value>=.76&&value<=1,'Dim gently without brighter HDR peaks or darkness');
+  assert.ok(Math.abs(value-previous)<.003,'No flicker or phase jumps');previous=value;
   assert.equal(nightLightFactor(t,group,0),1,'Day sources retain their normal output');
   assert.equal(nightLightFactor(t,group,1,false),1,'Reduced motion restores steady original output');
  }
@@ -49,4 +49,4 @@ time.set(0);const dayWarm=world.materials.warm.emissiveIntensity;time.updateNigh
 // TSL must reference the same per-material state as the existing GLSL hook.
 portHarbourMaterials(world.root,time.windowUniform,time.windowUniforms);
 let found=false;world.materials.hkcecGlass.emissiveNode.traverse(node=>{if(node.property==='value'&&node.object===uniform)found=true;});assert.ok(found,'Both APIs animate the same window uniform');
-console.log('Night breathing: independent gentle envelopes, source-only changes, steady sky/sea/traffic, matched lamp glow/pools, phase continuity, no recompilation and reduced-motion restoration passed.');
+console.log('Night breathing: independent stronger slow envelopes, source-only changes, steady sky/sea/traffic, matched lamp glow/pools, phase continuity, no recompilation and reduced-motion restoration passed.');

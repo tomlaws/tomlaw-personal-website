@@ -1,3 +1,5 @@
+import {nightAtmosphere} from './night-atmosphere.mjs';
+import {sharedLightTime} from './night-light-breathing.mjs';
 import {harmoniseWaterSky} from './atmosphere-palette.mjs';
 import * as T from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -394,21 +396,22 @@ function setTimeOfDay(value,altitude) {
   const t=T.MathUtils.clamp(value,0,1);
   state.night=t>.55;host.setNight(t);
   timeLighting.set(t,altitude);
+  timeLighting.updateNight(sharedLightTime(),!capturing&&!host.reducedMotion);
   atmosphere.setTime(t);
   harbourMirror.setNight(t,altitude);
-  const haze=T.MathUtils.smoothstep(t,.35,.95);
+  const haze=T.MathUtils.smoothstep(t,.35,.95),nightAir=nightAtmosphere(t);
   // Humid harbour air softens the far skyline more than the near waterfront.
   // Reuse material fog and bloom, avoiding extra volumetric render passes.
-  scene.fog.color.set('#bedfe9').lerp(new T.Color('#25384e'),t);
-  scene.fog.near=T.MathUtils.lerp(70,16,haze);scene.fog.far=T.MathUtils.lerp(240,65,haze);
+  scene.fog.color.set('#bedfe9').lerp(new T.Color(nightAir.fogColour),t);
+  scene.fog.near=nightAir.near;scene.fog.far=nightAir.far;
   // Dim the final image after bloom, preserving the soft window halos rather
   // than weakening their light source below the glow threshold.
   renderer.toneMappingExposure=T.MathUtils.lerp(.98,.72,t);
   atmosphere.setBackground(harbourTheme(t,altitude)['--background'], renderer.toneMappingExposure);
   environmentBlend.update(t,altitude);scene.environment=environmentBlend.texture;
   scene.environmentIntensity=T.MathUtils.lerp(DAYLIGHT.environment,.38,t);
-  bloom.strength=T.MathUtils.lerp(.12,.62,t);bloom.threshold=T.MathUtils.lerp(2.2,.70,t);
-  bloom.radius=T.MathUtils.lerp(.62,.90,haze);
+  bloom.strength=nightAir.strength;bloom.threshold=nightAir.threshold;
+  bloom.radius=nightAir.radius;
   activeSky={};
   for(const key of Object.keys(DAY_SKY)){
     if(typeof DAY_SKY[key]==='string')activeSky[key]=new T.Color(DAY_SKY[key]).lerp(new T.Color(NIGHT_SKY[key]),t);
@@ -455,6 +458,7 @@ const disconnectMotion = host.onMotion(() => {
 const disconnectControls=host.connect({
   isReady:()=>firstFrameReady,
   setTime(value,altitude) { setTimeOfDay(value,altitude); reflectionDirty = true; },
+  setProject(group) { timeLighting.setProject(group,sharedLightTime());staticShading.invalidate();harbourMirror.invalidate();reflectionDirty=true; },
   setActive(value) { portfolioActive = value; if (value) reflectionDirty = true; },
   setScrolling(value) { scrolling = value; },
   setScroll(value,rise=0) { scrollTarget = motionEnabled ? value : 0; riseTarget=motionEnabled?rise:0; cameraDirty=true; reflectionDirty=true; },
@@ -516,7 +520,7 @@ renderer.setAnimationLoop(timestamp => {
   }
   world.animate(state.time);
   timeLighting.updateSun(state.time,motionEnabled);
-  timeLighting.updateNight(state.time,motionEnabled);
+  timeLighting.updateNight(sharedLightTime(),motionEnabled);
   lighting.update();
   // Mark before either view renders, while the original casters are visible.
   if(updateShadows(timestamp,motionEnabled))renderer.shadowMap.needsUpdate=true;

@@ -211,5 +211,5 @@ export function createHarbourTime(scene,world,lighting){
     return factor;
   }
   function updateNight(elapsed,motion=true){lastElapsed=elapsed;lastMotion=motion;breathing.update(elapsed,motion);}
-  return {set,updateSun,updateNight,windowUniform:night,windowUniforms,lamps,wheelUplights,wheelCabinFill,tramInteriors,trackLights};
+  return {set,updateSun,updateNight,setProject(group,elapsed){breathing.setProject(group,elapsed);updateNight(elapsed,lastMotion);},windowUniform:night,windowUniforms,lamps,wheelUplights,wheelCabinFill,tramInteriors,trackLights};
 }

@@ -72,6 +72,7 @@ export function createWorkerRenderHost(canvas, state, send) {
       if (message.type === 'visibility') state.hidden = message.hidden;
       if (message.type === 'motion') { state.reducedMotion = message.reducedMotion; for (const callback of motion) callback(); }
       if (message.type === 'time') { state.night = message.night; state.altitude = message.altitude; controls?.setTime(message.night,message.altitude); }
+      if (message.type === 'project') controls?.setProject?.(message.group);
       if (message.type === 'active') controls?.setActive(message.active);
       if (message.type === 'scrolling') controls?.setScrolling?.(message.scrolling);
       if (message.type === 'scroll') controls?.setScroll(message.progress,message.rise);

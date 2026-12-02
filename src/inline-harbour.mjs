@@ -18,7 +18,7 @@ export function startInlineHarbour({surface,hero,search,onReady,onRecovering=()=
     worker:typeof Worker!=='undefined'&&typeof HTMLCanvasElement!=='undefined'&&'transferControlToOffscreen' in HTMLCanvasElement.prototype,
     mainOnly:(import.meta.env?.DEV&&params.get('qaThread')==='main')
       ||(params.get('diagnostics')==='scroll'&&params.get('thread')==='main')});
-  let disposed=false,terminal=false,index=0,generation=0,current,abort,controls,stopTimeout=()=>{};
+  let disposed=false,terminal=false,index=0,generation=0,current,abort,controls,projectGroup=null,stopTimeout=()=>{};
   const activity=connectHarbourActivity({hero,onError(){terminal=true;generation++;stopAttempt();onError();},
     setActive(value){controls?.setActive(value);onDiagnostic?.('activity',{active:value});},
     setScrolling:value=>controls?.setScrolling(value)});
@@ -44,7 +44,7 @@ export function startInlineHarbour({surface,hero,search,onReady,onRecovering=()=
       controls=value;
       const update=()=>{if(!document.hidden&&alive()){const now=harbourTime();value.setTime(now.night,now.altitude);}};
       const timer=setInterval(update,30_000);document.addEventListener('visibilitychange',update);
-      update();activity.sync();
+      update();if(projectGroup)controls.setProject?.(projectGroup);activity.sync();
       if(attempt.thread==='worker')ready();
       return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange',update);if(controls===value)controls=undefined;};
     };
@@ -59,5 +59,5 @@ export function startInlineHarbour({surface,hero,search,onReady,onRecovering=()=
   }
   // React StrictMode may clean up before this microtask; its canvas remains reusable.
   Promise.resolve().then(()=>{if(!disposed)launch();});
-  return {dispose(){if(disposed)return;disposed=true;generation++;stopAttempt();activity.dispose();surface.replaceChildren();}};
+  return {setProject(group){projectGroup=group;controls?.setProject?.(group);},dispose(){if(disposed)return;disposed=true;generation++;stopAttempt();activity.dispose();surface.replaceChildren();}};
 }

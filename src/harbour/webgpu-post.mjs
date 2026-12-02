@@ -1,3 +1,4 @@
+import {nightAtmosphere} from './night-atmosphere.mjs';
 import { compileWebGPUView } from './startup-work.mjs';
 import * as T from 'three/webgpu';
 import { Fn, texture, uniform, vec4, vec3, float, max, mix, exp, smoothstep, renderOutput } from 'three/tsl';
@@ -156,10 +157,10 @@ export function createNodePostProcessing(renderer, scene, camera, {search = '', 
       pastel.value = pastelStrength(amount);
       staticShading?.invalidate();
       invalidateAO(); invalidateDenoise(); invalidateBloom();
-      const haze = T.MathUtils.smoothstep(amount, .35, .95);
-      glow.strength.value = T.MathUtils.lerp(.12, .62, amount);
-      glow.threshold.value = T.MathUtils.lerp(2.2, .70, amount);
-      glow.radius.value = T.MathUtils.lerp(.62, .90, haze);
+      const haze = T.MathUtils.smoothstep(amount, .35, .95),nightAir=nightAtmosphere(amount);
+      glow.strength.value = nightAir.strength;
+      glow.threshold.value = nightAir.threshold;
+      glow.radius.value = nightAir.radius;
       aoStrength.value = T.MathUtils.lerp(.25, .30, amount);
     },
     setBackground(css) { background.value.set(css).convertLinearToSRGB(); },
