@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict';
+import { createBalancedDecks, createMatch, draggedHandPosition, handOffset, movingHandOffset, nearestHandIndex } from '../src/isometric/match.js';
+import { shiftHandSelection } from '../src/isometric/game-ui.js';
+
+assert.equal(shiftHandSelection(0, -1, 6), 0, 'scrolling past the start stops at the first cube');
+assert.equal(shiftHandSelection(5, 1, 6), 5, 'scrolling past the end stops at the last cube');
+assert.equal(shiftHandSelection(2, 2, 5), 4, 'multiple scroll steps select the matching cube');
+assert.equal(shiftHandSelection(0, 1, 0), 0, 'an empty hand is safe');
+assert.equal(movingHandOffset(3, 2.5, 6), .5, 'approaching cubes move continuously towards the centre');
+assert.equal(movingHandOffset(0, 5, 6), -5, 'the first cube stays on the first side of the hand');
+assert.equal(movingHandOffset(5, .25, 6), 4.75, 'the last cube stays on the last side of the hand');
+assert.equal(draggedHandPosition(2, 25, 100), 1.75, 'the hand tracks partial finger movement');
+assert.equal(draggedHandPosition(2, -100, 100), 3, 'one cube spacing of finger movement moves one slot');
+assert.equal(nearestHandIndex(2.49, 6), 2, 'release snaps to the nearest cube');
+assert.equal(nearestHandIndex(2.51, 6), 3, 'release snaps to the next cube past the midpoint');
+assert.equal(nearestHandIndex(-.8, 6), 0, 'snapping stops at the first cube');
+assert.equal(nearestHandIndex(6.8, 6), 5, 'snapping stops at the last cube');
+assert.equal(draggedHandPosition(0, 100, 50, 6), 0, 'dragging cannot pass the first cube');
+assert.equal(draggedHandPosition(5, -100, 50, 6), 5, 'dragging cannot pass the last cube');
+
+for (let count = 1; count <= 6; count++) for (let selected = 0; selected < count; selected++) {
+  const offsets = Array.from({ length: count }, (_, index) => handOffset(index, selected, count));
+  assert.equal(offsets[selected], 0, 'the selected cube stays centred');
+  assert.equal(new Set(offsets).size, count, 'each remaining cube has a separate position');
+  assert.deepEqual(offsets, Array.from({ length: count }, (_, index) => index - selected), 'the hand keeps its fixed order');
+}
+
+const randomFromSeed = () => { let value = 87; return () => ((value = Math.imul(value, 1664525) + 1013904223 | 0) >>> 0) / 4294967296; };
+const expected = createBalancedDecks(randomFromSeed());
+const simulation = { active: false, bodies: [],
+  setReadyColour() {}, setReadyCube(number, fire) { this.ready = { number, fire }; },
+  drainColourEvents() { return []; } };
+let game, automaticCube;
+game = createMatch({ simulation, humanColour: '#12aabb', computerColour: '#dd2244', random: randomFromSeed(),
+  onChange() {}, onFinish() {}, onAutomaticThrow() { automaticCube = { ...simulation.ready }; game.submit(); simulation.active = true; } });
+game.tick(0);
+assert.deepEqual(game.state.humanHand, expected.human, 'the complete human hand is visible at the first turn');
+assert.equal(game.selectCube(-1), false);
+assert.equal(game.selectCube(6), false);
+const chosen = expected.human[4];
+assert.equal(game.selectCube(4), true);
+assert.deepEqual(simulation.ready, chosen, 'selecting a cube changes the ready projectile');
+assert.equal(game.state.humanHand.length, 6, 'selection alone never consumes a cube');
+game.tick(10000);
+assert.deepEqual(automaticCube, chosen, 'a timeout throws the selected cube');
+assert.equal(game.state.humanHand.length, 5, 'the chosen cube is consumed exactly once on submission');
+assert.deepEqual(game.state.humanHand, expected.human.filter((_, index) => index !== 4));
+assert.equal(game.selectCube(0), false, 'selection is locked while the throw settles');
+assert.equal(game.submit(), false, 'a second submission cannot consume another cube');
+simulation.active = false;
+game.tick(10001);
+game.tick(10651);
+assert.equal(game.state.player, 'computer');
+assert.equal(game.selectCube(0), false, 'the computer turn cannot change the human hand');
+assert.ok(expected.computer.some(cube => cube.number === simulation.ready.number && cube.fire === simulation.ready.fire), 'the computer chooses from its balanced hand');
+game.tick(11901);
+simulation.active = false;
+game.tick(11902);
+game.tick(12552);
+assert.equal(game.state.player, 'human');
+assert.equal(game.state.humanHand.length, 5, 'unthrown cubes carry over to the next turn');
+assert.deepEqual(simulation.ready, game.state.humanHand[game.state.selectedIndex], 'the remaining selected cube is ready on the next turn');
+console.log('Isometric hand: selection, timeout, consumption, computer turn and carryover passed.');

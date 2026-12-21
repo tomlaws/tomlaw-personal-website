@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import { Color } from 'three';
+import { createVictoryFireworks, createVictorySpread, victoryColumn, victoryCube, VICTORY_DURATION } from '../src/isometric/victory.js';
+
+const initial = { x: 1, y: .6, z: -.5 };
+const body = (player, x, colour) => ({ translation: () => ({ ...initial, x }),
+  userData: { player, colour: new Color(colour), landed: true } });
+const bodies = [body('human', 1, '#aa3355'), body('computer', -2, '#55aa88')];
+const spread = createVictorySpread(bodies, 'human', '#aa3355');
+spread.update(1.3);
+assert.ok(bodies.every(cube => cube.userData.colour.equals(new Color('#aa3355'))), 'spread completes before the launch');
+assert.equal(bodies[1].userData.player, 'computer', 'celebration does not change ownership');
+const drawBodies = [body('human', -2, '#aa3355'), body('computer', 2, '#55aa88'),
+  body(null, -1, '#303030'), body(null, 1, '#303030')];
+const drawSpread = createVictorySpread(drawBodies, null, { human: '#aa3355', computer: '#55aa88' });
+drawSpread.update(1.3);
+assert.ok(drawBodies[0].userData.colour.equals(new Color('#aa3355')) && drawBodies[2].userData.colour.equals(new Color('#aa3355')), 'one side spreads the human colour');
+assert.ok(drawBodies[1].userData.colour.equals(new Color('#55aa88')) && drawBodies[3].userData.colour.equals(new Color('#55aa88')), 'the other side spreads the computer colour');
+assert.equal(drawBodies[2].userData.player, null, 'the draw celebration leaves ownership unchanged');
+const neutralDraw = [body(null, 0, '#303030'), body(null, 0, '#303030')];
+createVictorySpread(neutralDraw, null, { human: '#aa3355', computer: '#55aa88' }).update(1.3);
+assert.ok(!neutralDraw[0].userData.colour.equals(neutralDraw[1].userData.colour), 'a scoreless draw still shares both colours');
+const fireworkColours = [];
+const context = { setTransform() {}, clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() { fireworkColours.push(this.strokeStyle); } };
+let removed = false;
+globalThis.window = { innerWidth: 390, innerHeight: 844, devicePixelRatio: 1 };
+globalThis.document = { createElement() { return { setAttribute() {}, getContext() { return context; }, remove() { removed = true; } }; } };
+const fireworks = createVictoryFireworks({ before() {} }, ['#aa3355', '#55aa88']);
+fireworks.update(2.3);
+assert.ok(fireworkColours.includes('#aa3355') && fireworkColours.includes('#55aa88'), 'draw fireworks use both colours');
+fireworks.dispose();
+assert.ok(removed, 'fireworks clean up their canvas');
+delete globalThis.window;
+delete globalThis.document;
+assert.ok(victoryColumn(1.75).scale < victoryColumn(0).scale, 'column contracts');
+assert.ok(victoryColumn(1.97).scale > 1, 'column expands past its resting size');
+assert.ok(Math.abs(victoryColumn(VICTORY_DURATION).scale - 1) < .001, 'column returns to its resting size');
+assert.ok(victoryColumn(3.1).top < -20, 'column retracts below the scene before cubes return');
+assert.equal(victoryCube(1.5, 0, initial).y < initial.y, true, 'cubes follow the contracting column');
+assert.ok(victoryCube(3, 0, initial).y > initial.y + 2, 'cubes launch upward');
+assert.ok(victoryCube(3, 0, initial).x > initial.x, 'cubes spread outward');
+for (let index = 0; index < 6; index++) {
+  assert.ok(victoryCube(4.2, index, initial).y < victoryCube(3, index, initial).y, 'each cube falls after its upward arc');
+  assert.ok(victoryCube(4.2, index, initial).y > victoryColumn(4.2).top + 1, 'falling cubes clear the retracted column');
+  assert.ok(victoryCube(VICTORY_DURATION, index, initial).y < initial.y, 'cubes fall before the result appears');
+}
+console.log('Isometric victory: colour spread, column spring and retraction, and independent cube trajectories passed.');

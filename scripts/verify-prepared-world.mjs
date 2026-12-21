@@ -5,7 +5,7 @@ import {gunzipSync,brotliDecompressSync} from 'node:zlib';
 import {createHash} from 'node:crypto';
 import {Scene,Raycaster,Vector3,OrthographicCamera,DataUtils} from 'three';
 import {buildOriginalWorld} from './build-world.mjs';
-import {worldSourceHash} from './world-inputs.mjs';
+import {canonicalWorldInput,worldSourceHash} from './world-inputs.mjs';
 import {indexStaticBatches} from '../src/harbour/webgpu-geometry.mjs';
 import {decodeSceneData,readSceneData} from '../src/harbour/scene-codec.mjs';
 import {restorePreparedWorld,restorePreparedWorldAsync} from '../src/harbour/prepared-world.mjs';
@@ -16,6 +16,8 @@ import {homeView} from '../src/harbour/camera-home.mjs';
 import {portfolioCameraPose,keepMobileMapVisible,fitScrollFrame} from '../src/harbour/portfolio-camera.mjs';
 
 const asset=JSON.parse(await readFile('src/harbour/world-asset.json','utf8'));
+assert.equal(canonicalWorldInput('source.mjs',Buffer.from('a\r\nb\r\n')),canonicalWorldInput('source.mjs',Buffer.from('a\nb\n')),'World input hashes ignore text checkout line endings');
+assert.deepEqual(canonicalWorldInput('model.glb',Buffer.from([13,10,0])),Buffer.from([13,10,0]),'World input hashing preserves binary model bytes');
 assert.equal(asset.sourceHash,await worldSourceHash(),'Prepared scene matches current source and models');
 const bytes=await readFile(`public/world/${asset.file}`),raw=gunzipSync(bytes);
 assert.ok(raw.byteLength <= 5_000_000, 'Expanded scene fits the 5 MB budget');

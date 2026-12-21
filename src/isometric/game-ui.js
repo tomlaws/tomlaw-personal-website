@@ -1,4 +1,40 @@
-export function createGameUI({ onStart, onRestart }) {
+// Exact count of valid 24-bit hex colours; verified against the rules below.
+export const VALID_COLOUR_COUNT = 15_541_658;
+
+function isNearWhiteRGB(r, g, b) {
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  return max >= 230 && (max - min) * 25 < max * 3;
+}
+
+function isTooDarkRGB(r, g, b) {
+  return Math.max(r, g, b) < 90 || (r - 48) ** 2 + (g - 48) ** 2 + (b - 48) ** 2 < 4900;
+}
+
+export function isValidColourRGB(r, g, b) {
+  return !isNearWhiteRGB(r, g, b) && !isTooDarkRGB(r, g, b);
+}
+
+export function isNearWhiteColour(value) {
+  if (!/^#[0-9a-f]{6}$/i.test(value)) return false;
+  return isNearWhiteRGB(...[1, 3, 5].map(i => parseInt(value.slice(i, i + 2), 16)));
+}
+
+export function usesDarkInk(value) {
+  const channels = [1, 3, 5].map(i => parseInt(value.slice(i, i + 2), 16) / 255)
+    .map(channel => channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4);
+  return .2126 * channels[0] + .7152 * channels[1] + .0722 * channels[2] > .179;
+}
+
+export function shiftHandSelection(selected, steps, count) {
+  return Math.max(0, Math.min(count - 1, selected + steps));
+}
+
+export function formatScoreChange(count) {
+  return count >= 0 ? `+${count}` : `${count}`;
+}
+
+export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
+  onHandDragStart = () => true, onHandDragMove = () => {}, onHandDragEnd = () => {} }) {
   const root = document.createElement('div');
   root.className = 'game-ui';
   root.innerHTML = `
@@ -9,8 +45,9 @@ export function createGameUI({ onStart, onRestart }) {
     </section>
     <div class="gain" id="gain" aria-live="polite"></div>
     <div class="aim-guide" id="aim-guide" hidden aria-hidden="true"></div>
-    <div class="game-overlay" id="setup-overlay"><div class="setup-card"><p class="eyebrow">A LITTLE GAME OF COLOUR</p><h1>Pick your colour<span>.</span></h1><p class="setup-description">Drag to aim and release to throw. Claim cubes and own the arena after six rounds.</p><div class="picker-layout"><div class="wheel-wrap"><canvas id="colour-wheel" width="220" height="220" aria-label="Colour wheel; use the hex field for keyboard entry"></canvas><span id="wheel-marker"></span></div><div class="picker-controls"><label for="colour-value">YOUR COLOUR</label><div class="hex-control"><input id="colour-value" value="#55D8CA" spellcheck="false" maxlength="7" aria-label="Colour hex code"></div><label for="colour-brightness">BRIGHTNESS</label><input type="range" min="45" max="100" value="100" id="colour-brightness" aria-label="Colour brightness"><p>Your opponent gets a contrasting colour.</p></div></div><p id="colour-error" class="colour-error" role="alert" hidden>Choose a brighter colour so it’s distinct from the black cubes.</p><button id="start-game" type="button">LET’S PLAY <span>↗</span></button><p class="setup-footnote">6 ROUNDS <span>·</span> 10 SECONDS PER TURN</p></div></div>
-    <div class="game-overlay" id="result-overlay" hidden><div class="setup-card result-card"><p class="eyebrow">MATCH COMPLETE</p><h1 id="result-title"></h1><p class="setup-description" id="result-detail"></p><button type="button" id="play-again">PLAY AGAIN <span>↗</span></button></div></div>`;
+    <div class="cube-hand" id="cube-hand" role="listbox" aria-label="Choose a cube to throw" hidden></div>
+    <div class="game-overlay" id="setup-overlay"><div class="setup-card"><p class="eyebrow">CHROMA CLASH</p><h1>Pick your colour<span>.</span></h1><p class="colour-count"><strong>${VALID_COLOUR_COUNT.toLocaleString('en-US')}</strong> valid hex colours available</p><div class="picker-layout"><div class="wheel-wrap"><canvas id="colour-wheel" width="220" height="220" aria-label="Colour wheel; use the hex field for keyboard entry"></canvas><span id="wheel-marker"></span></div><div class="picker-controls"><label for="colour-value">YOUR COLOUR</label><div class="hex-control"><input id="colour-value" value="#55D8CA" spellcheck="false" maxlength="7" aria-label="Colour hex code"></div><label for="colour-brightness">BRIGHTNESS</label><input type="range" min="45" max="100" value="100" id="colour-brightness" aria-label="Colour brightness"></div></div><p id="colour-error" class="colour-error" role="alert" hidden>Choose a brighter colour so it’s distinct from the black cubes.</p><button id="start-game" type="button">LET’S PLAY <span>↗</span></button><p class="setup-footnote">6 ROUNDS <span>·</span> 10 SECONDS PER TURN</p></div></div>
+    <div class="game-overlay" id="result-overlay" hidden><div class="setup-card result-card" role="dialog" aria-modal="true" aria-labelledby="result-title"><div class="result-heading"><span>MATCH COMPLETE</span><span>CHROMA CLASH / 06</span></div><div class="result-spark" aria-hidden="true">✳</div><h1 id="result-title"></h1><p class="result-detail" id="result-detail"></p><div class="result-scores" aria-label="Final scores"><div class="result-score"><span class="result-player"><i id="result-human-dot"></i>YOU</span><strong id="result-human-score"></strong><small>CUBES</small></div><span class="result-divider" aria-hidden="true">/</span><div class="result-score"><span class="result-player"><i id="result-computer-dot"></i>COMPUTER</span><strong id="result-computer-score"></strong><small>CUBES</small></div></div><button type="button" id="play-again">PLAY AGAIN <span>↗</span></button></div></div>`;
   document.body.append(root);
   const get = id => root.querySelector(`#${id}`);
   const wheel = get('colour-wheel');
@@ -18,6 +55,84 @@ export function createGameUI({ onStart, onRestart }) {
   const marker = get('wheel-marker');
   const hex = get('colour-value');
   const brightness = get('colour-brightness');
+  const minimumSaturation = .3;
+  let playerColours = { human: '#ffffff', computer: '#ffffff' };
+  let previousGain = '';
+  let handSignature = '';
+  let handEnabled = false;
+  let handSelected = 0, handStep = 1, handPointer, handBounds, wheelRemainder = 0, lastWheelTime = 0;
+  const handControl = get('cube-hand');
+  function scrollHand(event) {
+    if (!handEnabled || !handBounds || handControl.children.length < 2 ||
+        event.clientX < handBounds.left || event.clientX > handBounds.right ||
+        event.clientY < handBounds.top || event.clientY > handBounds.bottom) return;
+    const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+    if (!delta) return;
+    event.preventDefault();
+    if (event.timeStamp - lastWheelTime > 250) wheelRemainder = 0;
+    lastWheelTime = event.timeStamp;
+    wheelRemainder += delta * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? handStep : 1);
+    const steps = Math.trunc(wheelRemainder / 40);
+    if (steps) {
+      wheelRemainder -= steps * 40;
+      onSelectCube(shiftHandSelection(handSelected, steps, handControl.children.length));
+    }
+  }
+  document.addEventListener('wheel', scrollHand, { passive: false });
+  handControl.addEventListener('keydown', event => {
+    if (!handEnabled || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+    const current = Array.from(handControl.children).indexOf(document.activeElement);
+    if (current < 0) return;
+    const next = shiftHandSelection(current, event.key === 'ArrowRight' ? 1 : -1, handControl.children.length);
+    event.preventDefault();
+    onSelectCube(next);
+    handControl.children[next].focus();
+  });
+  function updateHand(hand, selectedIndex, enabled) {
+    handEnabled = enabled;
+    handSelected = selectedIndex;
+    const signature = hand.map(cube => `${cube.number}:${cube.fire ? 1 : 0}`).join(',');
+    if (signature !== handSignature) {
+      handSignature = signature;
+      handControl.replaceChildren();
+      hand.forEach((cube, index) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'hand-cube-target';
+        button.setAttribute('role', 'option');
+        button.setAttribute('aria-label', `${cube.number}${cube.fire ? ', spreading cube' : ''}`);
+        button.addEventListener('pointerdown', event => {
+          if (!handEnabled) return;
+          handPointer = { id: event.pointerId, startX: event.clientX, index, dragging: false };
+          button.setPointerCapture(event.pointerId);
+        });
+        button.addEventListener('pointermove', event => {
+          if (!handEnabled || handPointer?.id !== event.pointerId) return;
+          const dx = event.clientX - handPointer.startX;
+          if (!handPointer.dragging && Math.abs(dx) > 5) handPointer.dragging = onHandDragStart() !== false;
+          if (handPointer.dragging) onHandDragMove(dx, handStep);
+        });
+        button.addEventListener('pointerup', event => {
+          if (!handEnabled || handPointer?.id !== event.pointerId) return;
+          const dx = event.clientX - handPointer.startX;
+          const pointer = handPointer;
+          handPointer = undefined;
+          if (pointer.dragging) { onHandDragMove(dx, handStep); onHandDragEnd(); }
+          else onSelectCube(pointer.index);
+        });
+        button.addEventListener('pointercancel', () => {
+          if (handPointer?.dragging) onHandDragEnd();
+          handPointer = undefined;
+        });
+        button.addEventListener('click', event => { if (event.detail === 0 && handEnabled) onSelectCube(index); });
+        handControl.append(button);
+      });
+    }
+    Array.from(handControl.children).forEach((button, index) => {
+      button.setAttribute('aria-selected', String(index === selectedIndex));
+      button.disabled = !enabled;
+    });
+  }
   let selected;
   let hue = Math.random() * 360, saturation = .55 + Math.random() * .3;
   function hsv(h, s, v) {
@@ -30,8 +145,8 @@ export function createGameUI({ onStart, onRestart }) {
     for (let y = 0; y < 220; y++) for (let x = 0; x < 220; x++) {
       const dx = x + .5 - 110, dy = y + .5 - 110;
       const distance = Math.hypot(dx, dy);
-      // Blend pixels crossing the circle boundary instead of cutting them off.
-      const coverage = Math.max(0, Math.min(1, 108.5 - distance));
+      // Blend pixels crossing either circle boundary for smooth edges.
+      const coverage = Math.max(0, Math.min(1, 108.5 - distance, distance - 108 * minimumSaturation + .5));
       if (!coverage) continue;
       const radius = Math.min(1, distance / 108);
       const angle = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
@@ -45,23 +160,32 @@ export function createGameUI({ onStart, onRestart }) {
     const dx = (event.clientX - rect.left) / rect.width * 220 - 110;
     const dy = (event.clientY - rect.top) / rect.height * 220 - 110;
     hue = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
-    saturation = Math.min(1, Math.hypot(dx, dy) / 108);
+    saturation = Math.max(minimumSaturation, Math.min(1, Math.hypot(dx, dy) / 108));
     selected = '#' + hsv(hue, saturation, brightness.value / 100).map(n => n.toString(16).padStart(2, '0')).join('');
+    get('colour-error').hidden = true;
     updateColour();
   }
   function updateColour() {
     hex.value = selected.toUpperCase();
     root.style.setProperty('--your-colour', selected);
-    const channels = [1, 3, 5].map(i => parseInt(selected.slice(i, i + 2), 16) / 255)
-      .map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
-    const luminance = .2126 * channels[0] + .7152 * channels[1] + .0722 * channels[2];
-    root.style.setProperty('--button-text', luminance > .179 ? '#102025' : '#ffffff');
+    root.style.setProperty('--button-text', usesDarkInk(selected) ? '#102025' : '#ffffff');
     const angle = hue * Math.PI / 180;
+    marker.hidden = saturation < minimumSaturation;
     marker.style.left = `${50 + Math.cos(angle) * saturation * 49}%`;
     marker.style.top = `${50 + Math.sin(angle) * saturation * 49}%`;
   }
   function fromHex(value) {
-    if (!/^#[0-9a-f]{6}$/i.test(value)) return false;
+    if (!/^#[0-9a-f]{6}$/i.test(value)) {
+      get('colour-error').textContent = 'Enter a six-digit hex colour.';
+      get('colour-error').hidden = false;
+      return false;
+    }
+    if (isNearWhiteColour(value)) {
+      get('colour-error').textContent = 'Choose a colour that is not white or near-white.';
+      get('colour-error').hidden = false;
+      return false;
+    }
+    get('colour-error').hidden = true;
     selected = value.toLowerCase();
     const rgb = [1, 3, 5].map(i => parseInt(selected.slice(i, i + 2), 16) / 255);
     const max = Math.max(...rgb), min = Math.min(...rgb), delta = max - min;
@@ -71,19 +195,28 @@ export function createGameUI({ onStart, onRestart }) {
     brightness.value = Math.max(45, Math.round(max * 100));
     paintWheel(); updateColour(); return true;
   }
-  wheel.addEventListener('pointerdown', event => { wheel.setPointerCapture(event.pointerId); chooseFromWheel(event); });
+  wheel.addEventListener('pointerdown', event => {
+    const rect = wheel.getBoundingClientRect();
+    const dx = (event.clientX - rect.left) / rect.width * 220 - 110;
+    const dy = (event.clientY - rect.top) / rect.height * 220 - 110;
+    const distance = Math.hypot(dx, dy);
+    if (distance < 108 * minimumSaturation || distance > 110) return;
+    wheel.setPointerCapture(event.pointerId);
+    chooseFromWheel(event);
+  });
   wheel.addEventListener('pointermove', event => { if (wheel.hasPointerCapture(event.pointerId)) chooseFromWheel(event); });
-  hex.addEventListener('change', () => { if (!fromHex(hex.value)) updateColour(); });
-  brightness.addEventListener('input', () => { paintWheel(); selected = '#' + hsv(hue, saturation, brightness.value / 100).map(n => n.toString(16).padStart(2, '0')).join(''); updateColour(); });
+  hex.addEventListener('change', () => { fromHex(hex.value); });
+  brightness.addEventListener('input', () => { saturation = Math.max(minimumSaturation, saturation); paintWheel(); selected = '#' + hsv(hue, saturation, brightness.value / 100).map(n => n.toString(16).padStart(2, '0')).join(''); get('colour-error').hidden = true; updateColour(); });
   get('start-game').addEventListener('click', () => {
-    if (!fromHex(hex.value)) { hex.setCustomValidity('Enter a six-digit hex colour.'); hex.reportValidity(); hex.setCustomValidity(''); return; }
+    if (!fromHex(hex.value)) return;
     const rgb = [1, 3, 5].map(i => parseInt(selected.slice(i, i + 2), 16));
-    const tooDark = Math.max(...rgb) < 90 || Math.hypot(...rgb.map(c => c - 48)) < 70;
+    const tooDark = isTooDarkRGB(...rgb);
+    if (tooDark) get('colour-error').textContent = 'Choose a brighter colour so it’s distinct from the black cubes.';
     get('colour-error').hidden = !tooDark;
     if (!tooDark) onStart(selected);
   });
   get('play-again').addEventListener('click', onRestart);
-  paintWheel(); fromHex(selected);
+  fromHex(selected);
   return {
     showAim(x1, y1, x2, y2, colour = 'var(--your-colour)') {
       const line = get('aim-guide');
@@ -97,32 +230,81 @@ export function createGameUI({ onStart, onRestart }) {
     },
     hideAim() { get('aim-guide').hidden = true; },
     start(human, computer) {
+      playerColours = { human, computer };
       get('setup-overlay').hidden = true;
       get('match-bar').hidden = false;
+      get('cube-hand').hidden = false;
       get('human-dot').style.background = human;
       get('computer-dot').style.background = computer;
       get('human-hex').textContent = human.toUpperCase();
       get('computer-hex').textContent = computer.toUpperCase();
       root.style.setProperty('--computer-colour', computer);
     },
-    update({ phase, player, round, remaining, scores, count }) {
+    update({ phase, player, round, remaining, scores, count, humanHand, selectedIndex, shotContacted }) {
+      get('cube-hand').hidden = phase !== 'turn' || player !== 'human';
+      updateHand(humanHand, selectedIndex, phase === 'turn' && player === 'human');
       get('round-label').textContent = `ROUND ${Math.min(round, 6)} / 6`;
       get('human-card').classList.toggle('active', player === 'human' && phase === 'turn');
       get('computer-card').classList.toggle('active', player === 'computer' && phase === 'turn');
       get('human-score').textContent = scores.human;
       get('computer-score').textContent = scores.computer;
-      get('turn-label').textContent = phase === 'preparing' ? 'GET READY' : phase === 'settling' ? 'CUBES SETTLING' : player === 'human' ? 'YOUR TURN' : 'COMPUTER TURN';
+      get('turn-label').textContent = phase === 'preparing' ? 'GET READY' : phase === 'settling' ? 'CUBES SETTLING' : phase === 'finished' ? 'MATCH COMPLETE' : player === 'human' ? 'YOUR TURN' : 'COMPUTER TURN';
       get('timer').innerHTML = phase === 'turn' ? `${Math.ceil(remaining)}<span>s</span>` : '—';
       const gain = get('gain');
-      gain.textContent = count > 0 ? `+${count}` : '';
-      gain.style.color = player === 'computer' ? 'var(--computer-colour)' : 'var(--your-colour)';
+      const gainText = phase === 'settling' && shotContacted ? formatScoreChange(count) : '';
+      const gainKey = `${player}:${gainText}`;
+      if (gainKey !== previousGain) {
+        previousGain = gainKey;
+        gain.textContent = gainText;
+        const colour = playerColours[player];
+        gain.style.setProperty('--gain-colour', colour);
+        gain.style.setProperty('--gain-ink', usesDarkInk(colour) ? '#111111' : '#ffffff');
+        if (gainText && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          gain.getAnimations().forEach(animation => animation.cancel());
+          gain.animate([
+            { transform: 'translateX(-50%) rotate(-8deg) scale(.75)', opacity: .6 },
+            { transform: 'translateX(-50%) rotate(2deg) scale(1.12)', opacity: 1, offset: .55 },
+            { transform: 'translateX(-50%) rotate(-3deg) scale(1)', opacity: 1 },
+          ], { duration: 260, easing: 'ease-out' });
+        }
+      }
     },
     finish(scores) {
-      const title = scores.human === scores.computer ? 'It’s a draw.' : scores.human > scores.computer ? 'You win.' : 'Computer wins.';
+      const winner = scores.human === scores.computer ? null : scores.human > scores.computer ? 'human' : 'computer';
+      const title = !winner ? 'It’s a draw.' : winner === 'human' ? 'You win.' : 'Computer wins.';
+      const background = winner ? playerColours[winner] : '#15151a';
+      const light = usesDarkInk(background);
+      const card = get('result-overlay').querySelector('.result-card');
+      card.classList.toggle('draw', !winner);
+      card.style.setProperty('--result-colour', background);
+      card.style.setProperty('--result-ink', light ? '#111111' : '#ffffff');
+      card.style.setProperty('--result-muted', light ? 'rgba(0,0,0,.67)' : 'rgba(255,255,255,.78)');
+      card.style.setProperty('--result-wash', light ? 'rgba(0,0,0,.1)' : 'rgba(255,255,255,.12)');
+      card.style.setProperty('--result-border', light ? 'rgba(0,0,0,.2)' : 'rgba(255,255,255,.28)');
+      card.style.setProperty('--result-button', light ? '#111111' : '#ffffff');
+      card.style.setProperty('--result-button-text', light ? '#ffffff' : '#111111');
       get('result-title').textContent = title;
-      get('result-detail').textContent = `You claimed ${scores.human} cubes. The computer claimed ${scores.computer}.`;
+      get('result-detail').textContent = !winner ? 'Evenly matched, cube for cube.' : winner === 'human' ? 'The arena is yours.' : 'The computer claimed the arena.';
+      get('result-human-score').textContent = scores.human;
+      get('result-computer-score').textContent = scores.computer;
+      get('result-human-dot').style.background = playerColours.human;
+      get('result-computer-dot').style.background = playerColours.computer;
       get('result-overlay').hidden = false;
+      get('play-again').focus();
     },
-    dispose() { root.remove(); },
+    positionHand(items, size, step) {
+      handStep = step;
+      if (items.length) handBounds = { left: Math.min(...items.map(item => item.x)) - step / 2,
+        right: Math.max(...items.map(item => item.x)) + step / 2,
+        top: items[0].y - Math.max(size, 42), bottom: items[0].y + Math.max(size, 42) };
+      items.forEach(({ x, y }, index) => {
+        const button = handControl.children[index];
+        if (!button) return;
+        button.style.left = `${x}px`;
+        button.style.top = `${y}px`;
+        button.style.width = button.style.height = `${size}px`;
+      });
+    },
+    dispose() { document.removeEventListener('wheel', scrollHand); root.remove(); },
   };
 }

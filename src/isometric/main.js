@@ -3,20 +3,30 @@ import { attribute, bumpMap, float, normalView, positionWorld, smoothstep, textu
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { contactShadows, studioEnvironment } from './studio-lighting.js';
 import { createFallingCubes, CUBE_SIZE, CUBE_RADIUS, PLATFORM_SIZE, PLATFORM_RADIUS, CLIFF_DEPTH } from './physics.js';
-import { CAMERA_TARGET_Y, aimedThrow, ballisticVelocity, cameraDistance, launcherMarginForViewport, launcherPosition, opponentLauncherPosition, opponentThrowVelocity, recordDragMotion } from './throw-gesture.js';
+import { CAMERA_TARGET_Y, aimedThrow, ballisticVelocity, cameraDistance, classifyLauncherGesture, countdownShake, launcherMarginForViewport, launcherPosition, opponentLauncherPosition, opponentThrowVelocity, recordDragMotion } from './throw-gesture.js';
 import { createGameUI } from './game-ui.js';
-import { createMatch } from './match.js';
+import { createMatch, draggedHandPosition, movingHandOffset, nearestHandIndex } from './match.js';
+import { createVictoryFireworks, createVictorySpread, victoryColumn, victoryCube, VICTORY_DURATION } from './victory.js';
+import fredokaUrl from '@fontsource/fredoka/files/fredoka-latin-700-normal.woff2?url';
 import './style.css';
 
+// Load alongside the physics engine; the atlas can render immediately with a
+// fallback and refresh when the local font finishes loading.
+const cubeFontReady = new FontFace('Cube Fredoka', `url(${fredokaUrl})`, { weight: '700' }).load()
+  .then(font => { document.fonts.add(font); return true; })
+  .catch(() => false);
 let canvas = document.getElementById('isometric');
 const simulation = await createFallingCubes();
 let match;
 let ui;
 let lastMatchView = '';
 let lastMatchUi = '';
+let lastReadyCube = '';
 let lastLeader = null;
 let playerColours = {};
 let computerAim;
+let victory;
+const handMotion = { value: 0, target: 0, count: 0, active: false, dragging: false, dragStart: 0 };
 
 // One small atlas covers all six numerals and a blank tile for the initial pile.
 function createNumberAtlas() {
@@ -25,20 +35,29 @@ function createNumberAtlas() {
   image.width = tileSize * 8;
   image.height = tileSize;
   const context = image.getContext('2d');
-  context.fillStyle = '#ffffff';
-  context.fillRect(0, 0, image.width, image.height);
-  context.font = '700 92px Arial, sans-serif';
-  context.textAlign = 'center';
-  context.textBaseline = 'middle';
-  // The atlas modulates the cube's own colour; this medium-grey recess is
-  // shaded by the same lights as the surface instead of painted black.
-  context.fillStyle = '#b6b6b6';
-  for (let number = 1; number <= 6; number++) {
-    context.fillText(String(number), (number + .5) * tileSize, tileSize * .52);
+  function paint(font) {
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, image.width, image.height);
+    // The grey mark modulates the cube colour and supplies the engraved bump.
+    context.fillStyle = '#b6b6b6';
+    context.font = `700 84px ${font}`;
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    for (let number = 1; number <= 6; number++) {
+      context.fillText(String(number), (number + .5) * tileSize, tileSize * .52);
+    }
   }
+  paint('system-ui, sans-serif');
   const atlas = new THREE.CanvasTexture(image);
   atlas.colorSpace = THREE.SRGBColorSpace;
   atlas.anisotropy = 4;
+  cubeFontReady.then(loaded => {
+    if (!loaded || disposed) return;
+    paint('"Cube Fredoka", system-ui, sans-serif');
+    atlas.needsUpdate = true;
+    needsRender = true;
+    draw();
+  });
   return atlas;
 }
 
@@ -98,17 +117,30 @@ function createScene() {
   launcherMaterial.normalNode = bumpMap(launcherMark, float(.035));
   const launcher = new THREE.Mesh(geometry, launcherMaterial);
   scene.add(launcher);
+  const handPreviews = Array.from({ length: 6 }, () => {
+    const number = uniform(0);
+    const brightness = uniform(.78);
+    const previewMaterial = material.clone();
+    const mark = texture(atlas, vec2(faceUV.x.add(number).div(8), faceUV.y));
+    previewMaterial.colorNode = mark.rgb.mul(launcherColour).mul(brightness);
+    previewMaterial.normalNode = bumpMap(mark, float(.035));
+    const mesh = new THREE.Mesh(geometry, previewMaterial);
+    mesh.scale.setScalar(.7);
+    mesh.visible = false;
+    scene.add(mesh);
+    return { mesh, number, brightness };
+  });
   // A rounded, view-dependent rim and a few embers mark the spreading cube.
-  const glowMaterial = new THREE.MeshBasicNodeMaterial({ color: '#ff9a38', transparent: true,
+  const glowMaterial = new THREE.MeshBasicNodeMaterial({ color: '#ffffff', transparent: true,
     depthWrite: false, blending: THREE.AdditiveBlending });
   glowMaterial.opacityNode = float(1).sub(normalView.z.abs()).pow(1.35).mul(1.1);
   const emberCanvas = document.createElement('canvas');
   emberCanvas.width = emberCanvas.height = 32;
   const emberContext = emberCanvas.getContext('2d');
   const emberGlow = emberContext.createRadialGradient(16, 16, 0, 16, 16, 16);
-  emberGlow.addColorStop(0, 'rgba(255, 235, 170, .95)');
-  emberGlow.addColorStop(.25, 'rgba(255, 157, 53, .8)');
-  emberGlow.addColorStop(1, 'rgba(255, 115, 28, 0)');
+  emberGlow.addColorStop(0, 'rgba(255, 255, 255, .95)');
+  emberGlow.addColorStop(.25, 'rgba(255, 255, 255, .8)');
+  emberGlow.addColorStop(1, 'rgba(255, 255, 255, 0)');
   emberContext.fillStyle = emberGlow;
   emberContext.fillRect(0, 0, 32, 32);
   const emberTexture = new THREE.CanvasTexture(emberCanvas);
@@ -119,29 +151,33 @@ function createScene() {
   haloCanvas.width = haloCanvas.height = 64;
   const haloContext = haloCanvas.getContext('2d');
   const haloGradient = haloContext.createRadialGradient(32, 32, 5, 32, 32, 32);
-  haloGradient.addColorStop(0, 'rgba(255, 161, 60, .46)');
-  haloGradient.addColorStop(.55, 'rgba(255, 164, 70, .28)');
-  haloGradient.addColorStop(1, 'rgba(255, 157, 63, 0)');
+  haloGradient.addColorStop(0, 'rgba(255, 255, 255, .46)');
+  haloGradient.addColorStop(.55, 'rgba(255, 255, 255, .28)');
+  haloGradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
   haloContext.fillStyle = haloGradient;
   haloContext.fillRect(0, 0, 64, 64);
   const haloTexture = new THREE.CanvasTexture(haloCanvas);
   haloTexture.colorSpace = THREE.SRGBColorSpace;
   const haloMaterial = new THREE.SpriteMaterial({ map: haloTexture, transparent: true, depthWrite: false });
+  scene.userData.flameTemplates = [glowMaterial, emberMaterial, haloMaterial];
   function createFlame() {
     const group = new THREE.Group();
-    const rim = new THREE.Mesh(geometry, glowMaterial);
+    const [rimMaterial, sparkMaterial, auraMaterial] = scene.userData.flameTemplates.map(template => template.clone());
+    group.userData.materials = [rimMaterial, sparkMaterial, auraMaterial];
+    const rim = new THREE.Mesh(geometry, rimMaterial);
     rim.scale.setScalar(1.025);
     group.add(rim);
-    for (let i = 0; i < 4; i++) group.add(new THREE.Sprite(emberMaterial));
-    const halo = new THREE.Sprite(haloMaterial);
+    for (let i = 0; i < 4; i++) group.add(new THREE.Sprite(sparkMaterial));
+    const halo = new THREE.Sprite(auraMaterial);
     halo.position.set(-.65, -.65, -.65);
     halo.scale.set(2.25, 2.25, 1);
     group.add(halo);
     return group;
   }
-  function updateFlame(group, position, rotation, time) {
+  function updateFlame(group, position, rotation, time, cubeColour) {
     group.position.copy(position);
     group.children[0].quaternion.copy(rotation);
+    for (const flameMaterial of group.userData.materials) flameMaterial.color.copy(cubeColour);
     for (let i = 0; i < 4; i++) {
       const phase = (time * .00028 + i / 4) % 1;
       const angle = i * 2.4;
@@ -153,8 +189,13 @@ function createScene() {
   }
   const launcherFlame = createFlame();
   scene.add(launcherFlame);
+  const handFlame = createFlame();
+  handFlame.scale.setScalar(.7);
+  scene.add(handFlame);
+  const cameraRight = new THREE.Vector3();
   const bodyFlames = new Map();
-  const warmLight = new THREE.Color('#ffae60');
+  const spillColour = new THREE.Color();
+  const celebrationAxis = new THREE.Vector3(1, 1, 1).normalize();
   const transform = new THREE.Object3D();
   const colour = new THREE.Color();
   let capacity = Math.max(64, simulation.bodies.length);
@@ -193,38 +234,83 @@ function createScene() {
       allocateBatches();
     }
     cubes.count = simulation.bodies.length;
-    const fireSources = simulation.bodies.filter(body => body.userData.ownWave?.fire && body.userData.ownWave.remaining > 0)
-      .map(body => body.translation());
-    launcher.visible = match?.state.phase === 'turn';
-    if (launcher.visible && simulation.readyFire) fireSources.push(launcher.position);
+    const column = victory ? victoryColumn(victory.elapsed) : { scale: 1, top: 0 };
+    platform.scale.set(column.scale, column.scale, column.scale);
+    platform.position.y = column.top - CLIFF_DEPTH * column.scale / 2;
+    floor.scale.set(column.scale, column.scale, 1);
+    floor.position.y = column.top + .002;
+    const time = performance.now();
+    const fireSources = simulation.bodies.filter(body => !victory && body.userData.ownWave?.fire && body.userData.ownWave.remaining > 0)
+      .map(body => ({ position: body.translation(), colour: body.userData.colour }));
+    const showHand = match?.state.phase === 'turn' && match.state.player === 'human';
+    const shake = showHand && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      ? countdownShake(match.state.remaining, time) : 0;
+    launcher.rotation.z = shake;
+    const handMoving = showHand && (handMotion.dragging || Math.abs(handMotion.target - handMotion.value) > .001);
+    launcher.visible = match?.state.phase === 'turn' && !handMoving;
+    if (launcher.visible && simulation.readyFire) fireSources.push({ position: launcher.position, colour: simulation.readyColour });
     const positions = simulation.bodies.map((body, index) => {
-      const position = body.translation();
+      const position = victory ? victoryCube(victory.elapsed, index, victory.positions.get(body.handle) ?? body.translation()) : body.translation();
       transform.position.copy(position);
       transform.quaternion.copy(body.rotation());
+      if (victory) transform.rotateOnAxis(celebrationAxis, position.spin);
       transform.updateMatrix();
       cubes.setMatrixAt(index, transform.matrix);
       colour.copy(body.userData.colour);
-      let warmth = 0;
+      let intensity = 0;
       for (const source of fireSources) {
-        const distance = Math.hypot(position.x - source.x, position.y - source.y, position.z - source.z);
-        if (distance > .05) warmth = Math.max(warmth, .12 * Math.max(0, 1 - distance / 2));
+        const distance = Math.hypot(position.x - source.position.x, position.y - source.position.y, position.z - source.position.z);
+        const candidate = distance > .05 ? .12 * Math.max(0, 1 - distance / 2) : 0;
+        if (candidate > intensity) { intensity = candidate; spillColour.copy(source.colour); }
       }
-      cubes.setColorAt(index, colour.lerp(warmLight, warmth));
+      cubes.setColorAt(index, colour.lerp(spillColour, intensity));
       numbers.setX(index, body.userData.number);
       return position;
     });
     cubes.instanceMatrix.needsUpdate = true;
     cubes.instanceColor.needsUpdate = true;
     numbers.needsUpdate = true;
+    contacts.mesh.visible = !victory || victory.elapsed < 1.98;
+    contacts.mesh.position.y = column.top;
     contacts.update(positions);
     launcherNumber.value = simulation.readyNumber;
     launcherColour.value.copy(simulation.readyColour);
-    const time = performance.now();
     launcherFlame.visible = launcher.visible && simulation.readyFire;
-    if (launcherFlame.visible) updateFlame(launcherFlame, launcher.position, launcher.quaternion, time);
+    if (launcherFlame.visible) updateFlame(launcherFlame, launcher.position, launcher.quaternion, time, simulation.readyColour);
+    handFlame.visible = false;
+    if (showHand) {
+      const hand = match.state.humanHand;
+      const selected = match.state.selectedIndex;
+      const step = handSpacing();
+      const centre = screenPosition(launcher.position);
+      const pixelsToWorld = launcherUnitsPerPixel();
+      cameraRight.setFromMatrixColumn(camera.matrixWorld, 0);
+      const targets = hand.map((cube, index) => {
+        const offset = movingHandOffset(index, handMotion.value, hand.length);
+        const preview = handPreviews[index];
+        const centreWeight = Math.max(0, 1 - Math.abs(offset));
+        const scale = .7 + .3 * centreWeight;
+        preview.mesh.visible = handMoving || index !== selected;
+        preview.mesh.scale.setScalar(scale);
+        preview.mesh.rotation.z = index === selected ? shake : 0;
+        preview.number.value = cube.number;
+        preview.brightness.value = .78 + .22 * centreWeight;
+        preview.mesh.position.copy(launcher.position).addScaledVector(cameraRight, offset * step * pixelsToWorld);
+        if (cube.fire && preview.mesh.visible) {
+          handFlame.visible = true;
+          handFlame.scale.setScalar(scale);
+          updateFlame(handFlame, preview.mesh.position, preview.mesh.quaternion, time, simulation.readyColour);
+        }
+        return { x: centre.x + offset * step, y: centre.y };
+      });
+      for (let index = hand.length; index < handPreviews.length; index++) handPreviews[index].mesh.visible = false;
+      ui.positionHand(targets, Math.min(48, step * .8), step);
+    } else {
+      for (const preview of handPreviews) preview.mesh.visible = false;
+    }
     const burning = new Set();
     for (const body of simulation.bodies) {
-      if (!body.userData.ownWave?.fire || body.userData.ownWave.remaining <= 0) continue;
+      if (victory || !body.userData.ownWave?.fire || body.userData.ownWave.remaining <= 0) continue;
       burning.add(body.handle);
       let flame = bodyFlames.get(body.handle);
       if (!flame) {
@@ -232,10 +318,14 @@ function createScene() {
         bodyFlames.set(body.handle, flame);
         scene.add(flame);
       }
-      updateFlame(flame, body.translation(), body.rotation(), time);
+      updateFlame(flame, body.translation(), body.rotation(), time, body.userData.colour);
     }
     for (const [handle, flame] of bodyFlames) {
-      if (!burning.has(handle)) { scene.remove(flame); bodyFlames.delete(handle); }
+      if (!burning.has(handle)) {
+        scene.remove(flame);
+        for (const flameMaterial of flame.userData.materials) flameMaterial.dispose();
+        bodyFlames.delete(handle);
+      }
     }
   }
   return { scene, camera, key, sync, launcher, columnFadeStart, columnFadeEnd, platformMaterial };
@@ -325,7 +415,7 @@ function animate(timestamp) {
   if (!renderer || disposed || document.hidden) return;
   const delta = previousTime === undefined ? 0 : (timestamp - previousTime) / 1000;
   previousTime = timestamp;
-  if (simulation.active && simulation.advance(delta, viewTop, touchAiming ? 1.2 : 1)) needsRender = true;
+  if (!victory && simulation.active && simulation.advance(delta, viewTop, touchAiming ? 1.2 : 1)) needsRender = true;
   const columnTransitioning = Math.abs(platformMaterial.color.r - targetColumn.r) + Math.abs(platformMaterial.color.g - targetColumn.g)
       + Math.abs(platformMaterial.color.b - targetColumn.b) > .001;
   if (columnTransitioning) {
@@ -347,9 +437,29 @@ function animate(timestamp) {
     needsRender = true;
   }
   match?.tick(timestamp);
+  if (handMotion.active && Math.abs(handMotion.target - handMotion.value) > .001) {
+    handMotion.value += (handMotion.target - handMotion.value) * (1 - Math.exp(-12 * Math.min(delta, .1)));
+    if (Math.abs(handMotion.target - handMotion.value) <= .001) handMotion.value = handMotion.target;
+    needsRender = true;
+  }
+  let completedVictory;
+  if (victory && !victory.finished) {
+    victory.elapsed = Math.min(VICTORY_DURATION, victory.elapsed + Math.max(0, Math.min(delta, .1)));
+    victory.spread.update(victory.elapsed);
+    victory.fireworks.update(victory.elapsed);
+    needsRender = true;
+    if (victory.elapsed >= VICTORY_DURATION) {
+      completedVictory = victory.scores;
+      victory.fireworks.dispose();
+      victory.finished = true;
+    }
+  }
   if (match?.state.phase === 'turn' && simulation.readyFire) needsRender = true;
+  if (match?.state.phase === 'turn' && match.state.player === 'human' && match.state.remaining < 3 &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches) needsRender = true;
   if (needsRender) draw();
-  if (!simulation.active && !columnTransitioning && (!match || match.state.phase === 'finished')) {
+  if (completedVictory) ui.finish(completedVictory);
+  if ((!simulation.active || victory?.finished) && !columnTransitioning && (!victory || victory.finished) && (!match || match.state.phase === 'finished')) {
     renderer.setAnimationLoop(null);
     previousTime = undefined;
   }
@@ -358,6 +468,10 @@ function animate(timestamp) {
 let gesture;
 function launcherUnitsPerPixel() {
   return 2 * viewTop / Math.max(1, canvas.clientHeight);
+}
+
+function handSpacing() {
+  return Math.min(78, Math.max(38, (canvas.clientWidth - 55) / 6));
 }
 
 function screenPosition(position) {
@@ -377,7 +491,7 @@ function overLauncher(event) {
 }
 
 function beginDrag(event) {
-  if (!renderer || disposed || match?.state.phase !== 'turn' || match.state.player !== 'human' || gesture || event.button !== 0 || event.isPrimary === false || !overLauncher(event)) return;
+  if (event.target.closest?.('#cube-hand') || !renderer || disposed || match?.state.phase !== 'turn' || match.state.player !== 'human' || gesture || event.button !== 0 || event.isPrimary === false || !overLauncher(event)) return;
   gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp };
   const bounds = canvas.getBoundingClientRect();
   const projected = launcher.position.clone().project(camera);
@@ -392,8 +506,17 @@ function moveDrag(event) {
   if (gesture) {
     if (event.pointerId !== gesture.id) return;
     if (!recordDragMotion(gesture, { x: event.clientX, y: event.clientY, time: event.timeStamp })) return;
-    ui.showAim(gesture.anchorX, gesture.anchorY,
-      gesture.anchorX + event.clientX - gesture.x, gesture.anchorY + event.clientY - gesture.y);
+    const dx = event.clientX - gesture.x, dy = event.clientY - gesture.y;
+    if (!gesture.mode) {
+      gesture.mode = classifyLauncherGesture(dx, dy, match.state.humanHand.length);
+      if (gesture.mode === 'select' && !startHandSwipe()) gesture.mode = 'throw';
+    }
+    if (gesture.mode === 'select') {
+      moveHandSwipe(dx, handSpacing());
+      ui.hideAim();
+    } else if (gesture.mode === 'throw') {
+      ui.showAim(gesture.anchorX, gesture.anchorY, gesture.anchorX + dx, gesture.anchorY + dy);
+    }
   } else if (event.pointerType === 'mouse' && match?.state.phase === 'turn' && match.state.player === 'human') {
     canvas.style.cursor = overLauncher(event) ? 'grab' : 'default';
   }
@@ -403,6 +526,15 @@ function endDrag(event) {
   if (disposed || !gesture || event.pointerId !== gesture.id) return;
   const end = { x: event.clientX, y: event.clientY, time: event.timeStamp };
   recordDragMotion(gesture, end);
+  if (!gesture.mode) {
+    gesture.mode = classifyLauncherGesture(end.x - gesture.x, end.y - gesture.y, match.state.humanHand.length);
+    if (gesture.mode === 'select' && startHandSwipe()) moveHandSwipe(end.x - gesture.x, handSpacing());
+  }
+  if (gesture.mode === 'select') {
+    endHandSwipe();
+    cancelDrag();
+    return;
+  }
   const origin = launcherPosition(viewTop, cameraTargetY, launchMargin);
   const impulse = event.button === 0 && event.isPrimary !== false && aimedThrow(gesture, end, origin, canvas.clientHeight, launcherUnitsPerPixel());
   const wasActive = simulation.active;
@@ -460,6 +592,18 @@ function startMatch(humanColour) {
   match = createMatch({ simulation, humanColour, computerColour,
     onAutomaticThrow: automaticThrow,
     onChange(state) {
+      const humanTurn = state.phase === 'turn' && state.player === 'human';
+      if (humanTurn) {
+        if (!handMotion.active || handMotion.count !== state.humanHand.length) {
+          handMotion.value = handMotion.target = state.selectedIndex;
+          handMotion.count = state.humanHand.length;
+        } else if (!handMotion.dragging) {
+          handMotion.target = handMotion.value + movingHandOffset(state.selectedIndex, handMotion.value, handMotion.count);
+          if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) handMotion.value = handMotion.target;
+        }
+      }
+      handMotion.active = humanTurn;
+      if (!humanTurn) handMotion.dragging = false;
       const leader = state.scores.human === state.scores.computer ? null
         : state.scores.human > state.scores.computer ? 'human' : 'computer';
       if (leader !== lastLeader) {
@@ -469,8 +613,10 @@ function startMatch(humanColour) {
         document.body.style.setProperty('--leader-colour', leader ? playerColours[leader] : '#808080');
         document.body.style.setProperty('--leader-opacity', leader ? '.18' : '0');
       }
-      const uiState = `${state.phase}:${state.player}:${state.round}:${Math.ceil(state.remaining)}:${state.count}:${state.scores.human}:${state.scores.computer}`;
+      const uiState = `${state.phase}:${state.player}:${state.round}:${Math.ceil(state.remaining)}:${state.count}:${state.shotContacted}:${state.scores.human}:${state.scores.computer}:${state.selectedIndex}:${state.humanHand.length}`;
       if (uiState !== lastMatchUi) { lastMatchUi = uiState; ui.update(state); }
+      const ready = `${state.phase}:${state.player}:${simulation.readyNumber}:${simulation.readyFire}:${state.selectedIndex}:${state.humanHand.length}`;
+      if (ready !== lastReadyCube) { lastReadyCube = ready; needsRender = true; }
       const view = `${state.phase}:${state.player}:${state.round}`;
       if (view !== lastMatchView) {
         lastMatchView = view;
@@ -483,7 +629,24 @@ function startMatch(humanColour) {
         if (state.phase !== 'turn' || state.player !== 'human') canvas.style.cursor = 'default';
       }
     },
-    onFinish(scores) { ui.finish(scores); needsRender = true; },
+    onFinish(scores) {
+      const winner = scores.human === scores.computer ? null : scores.human > scores.computer ? 'human' : 'computer';
+      const colour = winner ? playerColours[winner] : playerColours;
+      const spread = createVictorySpread(simulation.bodies, winner, colour);
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        spread.update(VICTORY_DURATION);
+        needsRender = true;
+        ui.finish(scores);
+        return;
+      }
+      const positions = new Map(simulation.bodies.map(body => {
+        const { x, y, z } = body.translation();
+        return [body.handle, { x, y, z }];
+      }));
+      victory = { scores: { ...scores }, elapsed: 0, spread, positions, finished: false,
+        fireworks: createVictoryFireworks(canvas, winner ? colour : [playerColours.human, playerColours.computer]) };
+      needsRender = true;
+    },
   });
   if (renderer && !document.hidden) {
     previousTime = undefined;
@@ -493,6 +656,7 @@ function startMatch(humanColour) {
 
 function cancelDrag(event) {
   if (!gesture || (event?.type === 'pointercancel' && event.pointerId !== gesture.id)) return;
+  if (gesture.mode === 'select') endHandSwipe();
   gesture = undefined;
   ui?.hideAim();
   launcher.position.copy(launcherPosition(viewTop, cameraTargetY, launchMargin));
@@ -510,7 +674,7 @@ function resume() {
     return;
   }
   resize();
-  if (simulation.active || (match && match.state.phase !== 'finished')) renderer.setAnimationLoop(animate);
+  if ((!victory && simulation.active) || (victory && !victory.finished) || (match && match.state.phase !== 'finished')) renderer.setAnimationLoop(animate);
 }
 
 function releaseRenderer(active) {
@@ -627,6 +791,8 @@ function dispose() {
   if (disposed) return;
   disposed = true;
   renderer?.setAnimationLoop(null);
+  victory?.fireworks.dispose();
+  victory = undefined;
   simulation.dispose();
   ui?.dispose();
   document.body.style.removeProperty('--leader-colour');
@@ -649,7 +815,7 @@ function disposeScene() {
   if (sceneDisposed) return;
   sceneDisposed = true;
   const geometries = new Set();
-  const materials = new Set();
+  const materials = new Set(scene.userData.flameTemplates ?? []);
   const instances = [];
   const textures = new Set([scene.environment]);
   scene.traverse(object => {
@@ -685,6 +851,31 @@ window.addEventListener('pageshow', resume);
 window.addEventListener('pagehide', onPageHide);
 import.meta.hot?.dispose(dispose);
 
+function startHandSwipe() {
+  if ((gesture && gesture.mode !== 'select') || !handMotion.active || handMotion.count < 2) return false;
+  handMotion.dragging = true;
+  handMotion.dragStart = handMotion.value;
+  return true;
+}
+
+function moveHandSwipe(distance, spacing) {
+  if (!handMotion.dragging || !handMotion.active) return;
+  handMotion.value = handMotion.target = draggedHandPosition(handMotion.dragStart, distance, spacing, handMotion.count);
+  match.selectCube(nearestHandIndex(handMotion.value, handMotion.count));
+  needsRender = true;
+}
+
+function endHandSwipe() {
+  if (!handMotion.dragging) return;
+  handMotion.dragging = false;
+  handMotion.target = Math.round(handMotion.value);
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) handMotion.value = handMotion.target;
+  match?.selectCube(nearestHandIndex(handMotion.target, handMotion.count));
+  needsRender = true;
+}
+
 const forceWebGL = new URLSearchParams(location.search).get('renderer') === 'webgl';
-ui = createGameUI({ onStart: startMatch, onRestart: () => location.reload() });
+ui = createGameUI({ onStart: startMatch, onRestart: () => location.reload(),
+  onSelectCube: index => { if (!gesture) match?.selectCube(index); },
+  onHandDragStart: startHandSwipe, onHandDragMove: moveHandSwipe, onHandDragEnd: endHandSwipe });
 await startRenderer(forceWebGL || !navigator.gpu);

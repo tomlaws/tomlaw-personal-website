@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict';
 import { createFallingCubes, CUBE_COUNT } from '../src/isometric/physics.js';
-import { CAMERA_TARGET_Y, LAUNCHER_MARGIN, aimedThrow, launcherDragOffset, launcherMarginForViewport, launcherPosition, opponentLauncherPosition, opponentThrowVelocity, recordDragMotion, throwFromDrag } from '../src/isometric/throw-gesture.js';
+import { CAMERA_TARGET_Y, LAUNCHER_MARGIN, aimedThrow, classifyLauncherGesture, countdownShake, launcherDragOffset, launcherMarginForViewport, launcherPosition, opponentLauncherPosition, opponentThrowVelocity, recordDragMotion, throwFromDrag } from '../src/isometric/throw-gesture.js';
+
+const shakePeak = Math.PI / (2 * .032);
+assert.equal(countdownShake(3, shakePeak), 0, 'the warning begins only near the deadline');
+assert.equal(countdownShake(0, shakePeak), 0, 'the warning stops at the deadline');
+assert.ok(countdownShake(.5, shakePeak) > countdownShake(2, shakePeak), 'the shake grows as the deadline approaches');
+assert.equal(countdownShake(1, 0), 0, 'the shake oscillates around the resting orientation');
+
+assert.equal(classifyLauncherGesture(6, 3, 6), null, 'a small tap stays undecided');
+assert.equal(classifyLauncherGesture(40, 5, 6), 'select', 'a horizontal swipe selects a cube');
+assert.equal(classifyLauncherGesture(-40, 5, 6), 'select', 'selection works in either direction');
+assert.equal(classifyLauncherGesture(30, -40, 6), 'throw', 'an upward diagonal drag aims a throw');
+assert.equal(classifyLauncherGesture(40, 0, 1), 'throw', 'a single remaining cube can still be thrown sideways');
 
 const start = { x: 100, y: 100, time: 0 };
 assert.equal(throwFromDrag(start, { x: 103, y: 102, time: 100 }, 390), null);
@@ -94,11 +106,13 @@ try {
   const firstNumber = simulation.readyNumber;
   assert.ok(Number.isInteger(firstNumber) && firstNumber >= 1 && firstNumber <= 6);
   assert.equal(simulation.addBlock({ x: -3, y: 8, z: -3 }, origin), true);
+  assert.equal(simulation.shotContacted, false, 'a newly thrown cube has not touched the arena');
   assert.notEqual(simulation.readyColour, firstColour, 'A fresh cube is ready after a throw');
   simulation.advance(1 / 60, 7);
   const thrown = simulation.bodies.find(body => !initial.has(body.handle));
   assert.ok(thrown && Math.abs(thrown.translation().x - origin.x) < 1 && Math.abs(thrown.translation().y - origin.y) < 1, 'Thrown cube starts at the launcher');
   assert.equal(thrown.userData.landed, false, 'An airborne projectile is not yet on the arena');
+  assert.equal(simulation.shotContacted, false, 'the contact flag remains false during flight');
   assert.ok(thrown.linvel().x < 0 && thrown.linvel().z < 0 && thrown.linvel().y > 0, 'An upward drag launches toward the platform');
   assert.ok(thrown.userData.targetColour.equals(firstColour), 'The thrown body retains the launcher colour');
   assert.equal(thrown.userData.number, firstNumber, 'The thrown body retains its visible number');
@@ -118,6 +132,7 @@ try {
     }
   });
   assert.ok(firstRecipients.size > 0 && firstRecipients.size <= firstNumber, 'The entire colour wave respects the number on the cube');
+  assert.equal(simulation.shotContacted, true, 'touching the arena or its pile marks the current shot');
   assert.ok(sawCountdown || thrown.userData.number === 0, 'The number counts down as colour spreads');
   if (simulation.bodies.includes(thrown)) assert.equal(thrown.userData.number, 0, 'A settled wave has no remaining displayed number');
   assert.ok(intermediate, 'The colour transfers gradually to other bodies');
@@ -151,6 +166,11 @@ try {
   alone.setAngvel({ x: 0, y: 0, z: 0 }, true);
   settle();
   assert.equal(alone.userData.number, 0, 'An isolated settled cube hides its unused number');
+  assert.equal(simulation.shotContacted, true, 'landing directly on the platform triggers contact');
+  simulation.addBlock({ x: 0, y: 0, z: 0 }, { x: 12, y: 4, z: 12 });
+  assert.equal(simulation.shotContacted, false, 'each new shot resets the contact flag');
+  settle();
+  assert.equal(simulation.shotContacted, false, 'a shot missing the arena never triggers contact');
 
   for (const [name, impulse] of [
     ['drop', { x: 0, y: 0, z: 0 }],
@@ -267,4 +287,15 @@ for (const [value, expectedNumber, expectedFire] of [[0, 1, false], [.3, 2, true
     }
   } finally { world.dispose(); }
 }
+const dealtCubeWorld = await createFallingCubes(() => .3);
+try {
+  assert.equal(dealtCubeWorld.setReadyCube(6, true), true);
+  assert.equal(dealtCubeWorld.setReadyCube(1, true), false, 'A number-one cube cannot be special');
+  assert.equal(dealtCubeWorld.readyNumber, 6);
+  assert.equal(dealtCubeWorld.readyFire, true);
+  dealtCubeWorld.addBlock({ x: 0, y: 0, z: 0 }, { x: 0, y: 5, z: 0 });
+  for (let i = 0; i < 30 && !dealtCubeWorld.bodies.length; i++) dealtCubeWorld.advance(1 / 60, 7);
+  assert.equal(dealtCubeWorld.bodies[0].userData.number, 6, 'The throw retains the dealt number');
+  assert.equal(dealtCubeWorld.bodies[0].userData.ownWave.fire, true, 'The throw retains its dealt special ability');
+} finally { dealtCubeWorld.dispose(); }
 console.log('Isometric: drag direction and speed, perspective, tap rejection, foreground launches, cliff removal, numbered cubes and bounded successive colour waves passed.');

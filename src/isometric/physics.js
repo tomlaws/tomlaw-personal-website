@@ -53,6 +53,8 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
   let readyColour = randomColour(random);
   let readyPlayer = null;
   const colourEvents = [];
+  let lastShotId = 0;
+  let lastShotContacted = false;
   let readyNumber = 1 + Math.floor(random() * 6);
   let readyFire = random() < fireChance && readyNumber > 1;
   const firstSide = Math.floor(random() * 4);
@@ -61,7 +63,7 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
   let nextDrop = .18;
   let disposed = false;
 
-  function createBody(position, velocity, damping, targetColour, generation, rotation, number = 0, fire = false, player = null) {
+  function createBody(position, velocity, damping, targetColour, generation, rotation, number = 0, fire = false, player = null, shotId = 0) {
     const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(position.x, position.y, position.z)
       .setLinvel(velocity.x, velocity.y, velocity.z)
@@ -81,6 +83,7 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
       targetColour,
       generation,
       player,
+      shotId,
       landed: generation === 0,
       pendingWave: null,
       number,
@@ -125,8 +128,15 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
   }
 
   function launchThrow(request) {
-    const { origin, impulse, colour, rotation, number, fire, player } = request;
-    createBody(origin, impulse, .2, colour, ++colourGeneration, rotation, number, fire, player);
+    const { origin, impulse, colour, rotation, number, fire, player, shotId } = request;
+    createBody(origin, impulse, .2, colour, ++colourGeneration, rotation, number, fire, player, shotId);
+  }
+
+  function recordShotContact(body, otherHandle, other) {
+    if (lastShotContacted || !body || !lastShotId || body.userData.shotId !== lastShotId ||
+        (otherHandle !== ground.handle && !other?.userData.landed)) return;
+    const p = body.translation();
+    if (p.y >= -.15 && Math.abs(p.x) <= halfGround + .5 && Math.abs(p.z) <= halfGround + .5) lastShotContacted = true;
   }
 
   function updateContacts() {
@@ -136,6 +146,8 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
       if (started) {
         if (first && (b === ground.handle || second?.userData.landed)) first.userData.landed = true;
         if (second && (a === ground.handle || first?.userData.landed)) second.userData.landed = true;
+        recordShotContact(first, b, second);
+        recordShotContact(second, a, first);
       }
       if (!first || !second) return;
       if (started) {
@@ -227,9 +239,16 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
     get readyColour() { return readyColour; },
     get readyNumber() { return readyNumber; },
     get readyFire() { return readyFire; },
+    get shotContacted() { return lastShotContacted; },
     setReadyColour(colour, player = null) {
       readyColour = new Color(colour);
       readyPlayer = player;
+    },
+    setReadyCube(number, fire = false) {
+      if (!Number.isInteger(number) || number < 1 || number > 6 || (fire && number === 1)) return false;
+      readyNumber = number;
+      readyFire = Boolean(fire);
+      return true;
     },
     drainColourEvents() { return colourEvents.splice(0); },
     addBlock(impulse, origin, rotation = { x: 0, y: 0, z: 0, w: 1 }) {
@@ -237,8 +256,10 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
       if (![impulse.x, impulse.y, impulse.z, origin.x, origin.y, origin.z].every(Number.isFinite)) return false;
       const speed = Math.hypot(impulse.x, impulse.y, impulse.z);
       const scale = Math.min(1, 18 / Math.max(speed, .001));
+      const shotId = ++lastShotId;
+      lastShotContacted = false;
       queued.push({ impulse: { x: impulse.x * scale, y: impulse.y * scale, z: impulse.z * scale },
-        origin: { ...origin }, rotation: { ...rotation }, colour: readyColour, number: readyNumber, fire: readyFire, player: readyPlayer });
+        origin: { ...origin }, rotation: { ...rotation }, colour: readyColour, number: readyNumber, fire: readyFire, player: readyPlayer, shotId });
       readyColour = randomColour(random);
       readyNumber = 1 + Math.floor(random() * 6);
       readyFire = random() < fireChance && readyNumber > 1;

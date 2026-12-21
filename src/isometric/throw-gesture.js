@@ -8,6 +8,20 @@ export function cameraDistance(viewTop) {
   return viewTop * 4;
 }
 
+// Decide once, from the initial movement, whether this is a horizontal hand
+// swipe or a throw. A single remaining cube never needs hand navigation.
+export function classifyLauncherGesture(dx, dy, handCount) {
+  if (Math.hypot(dx, dy) < 12) return null;
+  return handCount > 1 && Math.abs(dx) > Math.abs(dy) * 1.35 ? 'select' : 'throw';
+}
+
+// A visual-only warning: begin gently at three seconds and build towards zero.
+export function countdownShake(remaining, timeMs) {
+  if (!Number.isFinite(remaining) || !Number.isFinite(timeMs) || remaining <= 0 || remaining >= 3) return 0;
+  const urgency = (3 - remaining) / 3;
+  return Math.sin(timeMs * .032) * .14 * urgency * urgency;
+}
+
 // Sample recent moving segments, excluding time spent holding the cube still.
 export function recordDragMotion(drag, point) {
   const previous = drag.lastPoint ?? drag;
