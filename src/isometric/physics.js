@@ -1,12 +1,13 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Color, SRGBColorSpace } from 'three';
-import { throwTarget } from './throw-gesture.js';
 
 export const CUBE_SIZE = 1;
 export const CUBE_COUNT = 36;
 export const CUBE_RADIUS = .095;
 export const PLATFORM_SIZE = 6.4;
-export const CLIFF_DEPTH = PLATFORM_SIZE * 1.5;
+// Extend the column well below the visible scene, including tall mobile views.
+export const CLIFF_DEPTH = PLATFORM_SIZE * 8;
+export const PLATFORM_RADIUS = .32;
 const STEP = 1 / 60;
 const SIMULATION_SPEED = 1.2;
 const GRAVITY = 15;
@@ -30,7 +31,7 @@ function randomColour(random) {
   return new Color().setHSL(random(), .72, .56, SRGBColorSpace);
 }
 
-export async function createFallingCubes(random = Math.random) {
+export async function createFallingCubes(random = Math.random, { fireChance = .2 } = {}) {
   initialization ??= RAPIER.init();
   await initialization;
   const world = new RAPIER.World({ x: 0, y: -GRAVITY, z: 0 });
@@ -41,7 +42,8 @@ export async function createFallingCubes(random = Math.random) {
 
   // All four edges are open: the collider is only the finite cliff platform.
   const halfGround = PLATFORM_SIZE / 2;
-  world.createCollider(RAPIER.ColliderDesc.cuboid(halfGround, CLIFF_DEPTH / 2, halfGround)
+  world.createCollider(RAPIER.ColliderDesc.roundCuboid(halfGround - PLATFORM_RADIUS,
+    CLIFF_DEPTH / 2 - PLATFORM_RADIUS, halfGround - PLATFORM_RADIUS, PLATFORM_RADIUS)
     .setTranslation(0, -CLIFF_DEPTH / 2, 0).setFriction(.9).setRestitution(.05));
   const bodies = [];
   const halfCore = CUBE_SIZE / 2 - CUBE_RADIUS;
@@ -49,14 +51,17 @@ export async function createFallingCubes(random = Math.random) {
   const queued = [];
   let colourGeneration = 0;
   let readyColour = randomColour(random);
+  let readyPlayer = null;
+  const colourEvents = [];
   let readyNumber = 1 + Math.floor(random() * 6);
+  let readyFire = random() < fireChance && readyNumber > 1;
   const firstSide = Math.floor(random() * 4);
   let elapsed = 0;
   let accumulator = 0;
   let nextDrop = .18;
   let disposed = false;
 
-  function createBody(position, velocity, damping, targetColour, generation, rotation, number = 0) {
+  function createBody(position, velocity, damping, targetColour, generation, rotation, number = 0, fire = false, player = null) {
     const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(position.x, position.y, position.z)
       .setLinvel(velocity.x, velocity.y, velocity.z)
@@ -69,13 +74,16 @@ export async function createFallingCubes(random = Math.random) {
     // The collider has the same rounded corners and outer dimensions as the mesh.
     const collider = world.createCollider(RAPIER.ColliderDesc.roundCuboid(halfCore, halfCore, halfCore, CUBE_RADIUS)
       .setMass(1).setFriction(.9).setRestitution(.05).setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS), body);
+    const wave = number ? { remaining: number, owner: body, fire, player } : null;
     body.userData = {
       colour: targetColour.clone(),
       fromColour: targetColour.clone(),
       targetColour,
       generation,
+      player,
       number,
-      wave: number ? { remaining: number } : null,
+      wave,
+      ownWave: wave,
       progress: 1,
       contacts: new Set(),
       colliderHandle: collider.handle,
@@ -115,18 +123,8 @@ export async function createFallingCubes(random = Math.random) {
   }
 
   function launchThrow(request) {
-    const { origin, impulse, colour, rotation, number } = request;
-    const target = throwTarget(impulse, origin, PLATFORM_SIZE);
-    const dx = target.x - origin.x;
-    const dz = target.z - origin.z;
-    const distance = Math.hypot(dx, dz);
-    const damping = .65;
-    const duration = Math.min(3.1, Math.max(1.25, 1.05 + distance / 14));
-    // Integrate a damped ballistic arc to the aim point, starting at the visible cube.
-    const travel = -Math.expm1(-damping * duration) / damping;
-    const vy = (.65 - origin.y + GRAVITY / damping * (duration - travel)) / travel;
-    createBody(origin, { x: dx / travel, y: vy, z: dz / travel }, damping,
-      colour, ++colourGeneration, rotation, number);
+    const { origin, impulse, colour, rotation, number, fire, player } = request;
+    createBody(origin, impulse, .2, colour, ++colourGeneration, rotation, number, fire, player);
   }
 
   function updateContacts() {
@@ -157,17 +155,49 @@ export async function createFallingCubes(random = Math.random) {
       let source;
       for (const neighbour of state.contacts) {
         const donor = neighbour.userData;
-        if (donor.wave?.remaining > 0 && donor.generation > (source?.generation ?? state.generation) && donor.progress >= .5) source = donor;
+        if (donor.wave?.remaining > 0 && (donor.wave.fire || donor.wave.owner === neighbour) &&
+            donor.generation > (source?.generation ?? state.generation) && donor.progress >= .5) source = donor;
       }
       if (!source) continue;
+      if (source.wave.player !== null && state.player === source.wave.player) {
+        // A spreading cube can travel through its own colour without spending
+        // a charge or awarding points for a cube already owned by its player.
+        if (source.wave.fire) { state.wave = source.wave; state.generation = source.generation; }
+        continue;
+      }
       // Newer throws can start fresh waves without competing colours flickering back and forth.
+      if (state.ownWave && state.ownWave !== source.wave) {
+        state.number = 0;
+        state.ownWave = null;
+      }
       state.fromColour.copy(state.colour);
       state.targetColour = source.targetColour;
       state.generation = source.generation;
+      if (source.wave.player !== null) {
+        const previousPlayer = state.player;
+        state.player = source.wave.player;
+        colourEvents.push({ player: state.player, previousPlayer, body });
+      }
       // Each throw shares one finite budget across every cube in its colour wave.
       state.wave = source.wave;
       state.wave.remaining--;
+      if (state.wave.owner.userData.ownWave === state.wave)
+        state.wave.owner.userData.number = state.wave.remaining;
       state.progress = 0;
+    }
+  }
+
+  function finishStalledWaves() {
+    // Moving cubes or a colour transition can create another eligible contact.
+    // Only close unused budgets after the entire pile has settled.
+    if (queued.length || initialLaunched < CUBE_COUNT ||
+        bodies.some(body => !body.isSleeping() || body.userData.progress < 1)) return;
+    for (const body of bodies) {
+      const wave = body.userData.ownWave;
+      if (!wave) continue;
+      wave.remaining = 0;
+      body.userData.number = 0;
+      body.userData.ownWave = null;
     }
   }
 
@@ -185,16 +215,22 @@ export async function createFallingCubes(random = Math.random) {
     bodies,
     get readyColour() { return readyColour; },
     get readyNumber() { return readyNumber; },
+    get readyFire() { return readyFire; },
+    setReadyColour(colour, player = null) {
+      readyColour = new Color(colour);
+      readyPlayer = player;
+    },
+    drainColourEvents() { return colourEvents.splice(0); },
     addBlock(impulse, origin, rotation = { x: 0, y: 0, z: 0, w: 1 }) {
       if (disposed || !impulse || !origin) return false;
-      if (![impulse.x, impulse.z, origin.x, origin.y, origin.z].every(Number.isFinite)) return false;
-      const speed = Math.hypot(impulse.x, impulse.z);
-      if (speed === 0) return false;
-      const scale = Math.min(1, 8 / speed);
-      queued.push({ impulse: { x: impulse.x * scale, z: impulse.z * scale },
-        origin: { ...origin }, rotation: { ...rotation }, colour: readyColour, number: readyNumber });
+      if (![impulse.x, impulse.y, impulse.z, origin.x, origin.y, origin.z].every(Number.isFinite)) return false;
+      const speed = Math.hypot(impulse.x, impulse.y, impulse.z);
+      const scale = Math.min(1, 18 / Math.max(speed, .001));
+      queued.push({ impulse: { x: impulse.x * scale, y: impulse.y * scale, z: impulse.z * scale },
+        origin: { ...origin }, rotation: { ...rotation }, colour: readyColour, number: readyNumber, fire: readyFire, player: readyPlayer });
       readyColour = randomColour(random);
       readyNumber = 1 + Math.floor(random() * 6);
+      readyFire = random() < fireChance && readyNumber > 1;
       return true;
     },
     get active() {
@@ -221,6 +257,7 @@ export async function createFallingCubes(random = Math.random) {
             removeBody(index);
           }
         }
+        finishStalledWaves();
         changed = true;
       }
       return changed;
@@ -229,6 +266,7 @@ export async function createFallingCubes(random = Math.random) {
       if (disposed) return;
       disposed = true;
       queued.length = 0;
+      colourEvents.length = 0;
       cubeByCollider.clear();
       events.free();
       world.free();

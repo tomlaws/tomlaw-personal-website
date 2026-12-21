@@ -1,67 +1,64 @@
-export const CAMERA_FOV = 26;
 export const CAMERA_TARGET_Y = .9;
-const MOTION_WINDOW_MS = 120;
+export const LAUNCHER_MARGIN = 2.25;
+const MOTION_WINDOW_MS = 90;
+const RELEASE_SENSITIVITY = .5;
+const MAX_RELEASE_SPEED = 10;
 
 export function cameraDistance(viewTop) {
-  return viewTop / Math.tan(CAMERA_FOV * Math.PI / 360);
+  return viewTop * 4;
 }
 
 // Sample recent moving segments, excluding time spent holding the cube still.
 export function recordDragMotion(drag, point) {
   const previous = drag.lastPoint ?? drag;
-  const distance = Math.hypot(point.x - previous.x, point.y - previous.y);
+  const dx = point.x - previous.x, dy = point.y - previous.y;
+  const distance = Math.hypot(dx, dy);
+  drag.dragged ||= Math.hypot(point.x - drag.x, point.y - drag.y) >= 12;
   if (distance < 1) return false;
   const elapsed = point.time - previous.time;
   if (!drag.lastPoint || elapsed > MOTION_WINDOW_MS) drag.motion = [];
   const samples = drag.motion;
   const duration = samples.length ? Math.max(8, elapsed) : 1000 / 60;
-  samples.push({ distance, duration, time: point.time });
+  samples.push({ dx, dy, duration, time: point.time });
   while (samples.length > 1 && point.time - samples[0].time > MOTION_WINDOW_MS) samples.shift();
   drag.lastPoint = point;
   return true;
 }
 
-// In the fixed isometric view, screen-right points along +X/-Z and
-// screen-down points along +X/+Z. Correct the vertical foreshortening.
-export function throwFromDrag(start, end, viewportHeight) {
-  const dx = end.x - start.x;
-  const dy = end.y - start.y;
-  const distance = Math.hypot(dx, dy);
-  if (distance < 12) return null;
-  const height = Math.max(1, viewportHeight);
-  const fraction = distance / height;
-  const samples = start.motion ?? [];
-  const travelled = samples.reduce((sum, sample) => sum + sample.distance, 0);
-  const duration = samples.reduce((sum, sample) => sum + sample.duration, 0);
-  const speed = travelled * 1000 / (Math.max(1000 / 60, duration) * height);
-  const strength = Math.min(8, 2.4 + 4.5 * fraction + 1.25 * speed);
-  const vertical = dy * Math.sqrt(3);
-  const length = Math.hypot(dx, vertical) * Math.sqrt(2);
-  return { x: strength * (dx + vertical) / length, z: strength * (-dx + vertical) / length };
+// Project the last portion of pointer velocity onto the camera's screen plane.
+// Holding still before release produces zero velocity, allowing a natural drop.
+export function throwFromDrag(start, end, viewportHeight, unitsPerPixel = 14 / Math.max(1, viewportHeight)) {
+  if (!start.dragged && Math.hypot(end.x - start.x, end.y - start.y) < 12) return null;
+  const samples = (start.motion ?? []).filter(sample => end.time - sample.time <= MOTION_WINDOW_MS);
+  if (!samples.length) return { x: 0, y: 0, z: 0 };
+  const duration = samples.reduce((sum, sample) => sum + sample.duration, 0)
+    + Math.max(0, end.time - samples[samples.length - 1].time);
+  const factor = 1000 * unitsPerPixel / duration;
+  const vx = samples.reduce((sum, sample) => sum + sample.dx, 0) * factor;
+  const vy = -samples.reduce((sum, sample) => sum + sample.dy, 0) * factor;
+  const right = vx / Math.sqrt(2), up = vy / Math.sqrt(6);
+  const velocity = { x: right - up, y: 2 * up, z: -right - up };
+  const speed = Math.hypot(velocity.x, velocity.y, velocity.z);
+  const scale = Math.min(RELEASE_SENSITIVITY, MAX_RELEASE_SPEED / Math.max(speed, .001));
+  return { x: velocity.x * scale, y: velocity.y * scale, z: velocity.z * scale };
 }
-
 // Intersect the bottom-centre viewing ray with the horizontal launcher plane.
 // The cube occupies the same screen position as the viewport changes.
 export function launcherPosition(viewTop) {
   const y = .8;
   const offsetY = y - CAMERA_TARGET_Y;
-  const slope = (viewTop - 1.35) / cameraDistance(viewTop);
-  const xz = (Math.sqrt(2 / 3) * offsetY + slope * (cameraDistance(viewTop) - offsetY / Math.sqrt(3)))
-    / (Math.sqrt(2 / 3) + 2 * slope / Math.sqrt(3));
+  const xz = offsetY + (viewTop - LAUNCHER_MARGIN) / Math.sqrt(2 / 3);
   return { x: xz, y, z: xz };
 }
 
-// An upward flick aims toward the platform. The angle controls the lateral
-// aim and the strength controls depth; sideways/downward throws can miss.
-export function throwTarget(impulse, origin, platformSize) {
-  const strength = Math.hypot(impulse.x, impulse.z);
-  const forward = -(impulse.x + impulse.z) / (Math.sqrt(2) * strength);
-  const sideways = (impulse.x - impulse.z) / (Math.sqrt(2) * strength);
-  if (forward < .2) {
-    const distance = 3 + strength;
-    return { x: origin.x + impulse.x / strength * distance, z: origin.z + impulse.z / strength * distance };
-  }
-  const lateral = sideways * platformSize * .78;
-  const depth = (1 - forward) * platformSize * .65 + (4 - strength) * .9;
-  return { x: (depth + lateral) / Math.sqrt(2), z: (depth - lateral) / Math.sqrt(2) };
+// Place the opponent above and behind the arena, opposite the player's cube.
+export function opponentLauncherPosition(viewTop) {
+  const y = Math.min(7.5, viewTop * .55 + 1.5);
+  // Keep the launcher below the scoreboard while giving its shot a long path.
+  const screenHeight = viewTop * .6;
+  const xz = y - CAMERA_TARGET_Y - screenHeight / Math.sqrt(2 / 3);
+  // Offset across the screen as well as away from the arena. Its trajectory
+  // then travels diagonally across the view instead of reading as a drop.
+  const side = 2.8 / Math.sqrt(2);
+  return { x: xz - side, y, z: xz + side };
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createFallingCubes, CUBE_COUNT } from '../src/isometric/physics.js';
-import { CAMERA_FOV, CAMERA_TARGET_Y, cameraDistance, launcherPosition, recordDragMotion, throwFromDrag } from '../src/isometric/throw-gesture.js';
+import { CAMERA_TARGET_Y, LAUNCHER_MARGIN, launcherPosition, opponentLauncherPosition, recordDragMotion, throwFromDrag } from '../src/isometric/throw-gesture.js';
 
 const start = { x: 100, y: 100, time: 0 };
 assert.equal(throwFromDrag(start, { x: 103, y: 102, time: 100 }, 390), null);
@@ -21,16 +21,27 @@ const slow = drag(120, 0, 80);
 assert.ok(right.x > 0 && right.z < 0, 'Rightward drag projects right on the isometric screen');
 assert.ok(down.x > 0 && down.z > 0, 'Downward drag projects toward the camera');
 assert.ok(Math.hypot(right.x, right.z) > Math.hypot(slow.x, slow.z), 'Faster drags launch harder');
+assert.ok(Math.abs(Math.hypot(right.x, right.y, right.z) - 10) < 1e-9, 'Fast releases are capped for control');
+const controlled = drag(30, 0, 40);
+assert.ok(Math.hypot(controlled.x, controlled.y, controlled.z) < 3, 'Moderate movement produces a gentle throw');
 assert.deepEqual(drag(120, 0, 16, 2000), right, 'Holding before a drag has no effect on power');
-assert.deepEqual(drag(120, 0, 16, 0, 2000), right, 'Holding after a drag has no effect on power');
+assert.deepEqual(drag(120, 0, 16, 0, 2000), {x:0,y:0,z:0}, 'Holding still before release drops the cube');
 assert.equal(throwFromDrag(start, { ...start, time: 1500 }, 390), null, 'Holding without dragging does not launch');
+const reversal = {x:100,y:100,time:0};
+recordDragMotion(reversal,{x:250,y:100,time:100});
+recordDragMotion(reversal,{x:180,y:100,time:210});
+const finalFlick=throwFromDrag(reversal,{x:180,y:100,time:210},390);
+assert.ok(finalFlick.x < 0 && finalFlick.z > 0, 'The final flick determines direction even after reversing');
+assert.ok(drag(0,-120,16).y > 0 && down.y < 0, 'Vertical pointer velocity controls the release height velocity');
 for (const viewTop of [6.9, 16.8]) {
-  const distance = cameraDistance(viewTop);
   const position = launcherPosition(viewTop);
-  const depth = distance - (position.x + position.z + position.y - CAMERA_TARGET_Y) / Math.sqrt(3);
-  const projectedY = Math.sqrt(2 / 3) * (position.y - CAMERA_TARGET_Y - position.x) / (depth * Math.tan(CAMERA_FOV * Math.PI / 360));
-  assert.ok(Math.abs(projectedY - (1.35 / viewTop - 1)) < 1e-9, 'Launcher stays anchored across aspect ratios');
-  assert.ok(distance / depth > 1.15 && distance / depth < 1.4, 'Foreground cube has subtle perspective magnification');
+  const projectedY = Math.sqrt(2 / 3) * (position.y - CAMERA_TARGET_Y - position.x) / viewTop;
+  assert.ok(Math.abs(projectedY - (LAUNCHER_MARGIN / viewTop - 1)) < 1e-9, 'Launcher stays anchored across aspect ratios');
+  const opponent = opponentLauncherPosition(viewTop);
+  const opponentScreenY = (2 * (opponent.y - CAMERA_TARGET_Y) - opponent.x - opponent.z) / Math.sqrt(6) / viewTop;
+  const opponentScreenX = (opponent.x - opponent.z) / Math.sqrt(2);
+  assert.ok(projectedY < 0 && opponentScreenY > 0 && opponentScreenY < .71, 'Players launch from opposite, visible sides of the arena');
+  assert.ok(opponentScreenX < -2, 'The opponent aims diagonally across the arena');
 }
 
 let seed = 3;
@@ -47,14 +58,14 @@ try {
   settle();
   assert.ok(simulation.bodies.length > 0 && simulation.bodies.length < CUBE_COUNT, 'Some cubes fall from the initial cliff');
   assert.ok(simulation.bodies.every(body => body.userData.generation === 0 && body.userData.number === 0), 'Initial cubes are black and unnumbered');
-  const origin = launcherPosition(7);
+  const origin = { x: 4.6, y: .8, z: 4.6 };
   assert.equal(simulation.addBlock(null, origin), false, 'Tapping cannot add a cube');
   assert.equal(simulation.active, false);
   const initial = new Set(simulation.bodies.map(body => body.handle));
   const firstColour = simulation.readyColour;
   const firstNumber = simulation.readyNumber;
   assert.ok(Number.isInteger(firstNumber) && firstNumber >= 1 && firstNumber <= 6);
-  assert.equal(simulation.addBlock({ x: -3, z: -3 }, origin), true);
+  assert.equal(simulation.addBlock({ x: -3, y: 8, z: -3 }, origin), true);
   assert.notEqual(simulation.readyColour, firstColour, 'A fresh cube is ready after a throw');
   simulation.advance(1 / 60, 7);
   const thrown = simulation.bodies.find(body => !initial.has(body.handle));
@@ -63,14 +74,21 @@ try {
   assert.ok(thrown.userData.targetColour.equals(firstColour), 'The thrown body retains the launcher colour');
   assert.equal(thrown.userData.number, firstNumber, 'The thrown body retains its visible number');
   let intermediate = false;
+  let sawCountdown = false;
   const firstRecipients = new Set();
   settle(() => {
     intermediate ||= simulation.bodies.some(body => initial.has(body.handle) && body.userData.progress > 0 && body.userData.progress < 1);
     for (const body of simulation.bodies) {
       if (body !== thrown && body.userData.generation === 1) firstRecipients.add(body.handle);
     }
+    if (simulation.bodies.includes(thrown) && thrown.userData.ownWave) {
+      assert.equal(thrown.userData.number, firstNumber - firstRecipients.size, 'Displayed number follows the shared colour budget');
+      sawCountdown ||= thrown.userData.number < firstNumber;
+    }
   });
   assert.ok(firstRecipients.size > 0 && firstRecipients.size <= firstNumber, 'The entire colour wave respects the number on the cube');
+  assert.ok(sawCountdown || thrown.userData.number === 0, 'The number counts down as colour spreads');
+  if (simulation.bodies.includes(thrown)) assert.equal(thrown.userData.number, 0, 'A settled wave has no remaining displayed number');
   assert.ok(intermediate, 'The colour transfers gradually to other bodies');
   const coloured = new Set(simulation.bodies.filter(body => initial.has(body.handle) && body.userData.generation === 1).map(body => body.handle));
   assert.ok(coloured.size > 0, 'Contact propagation reaches the existing pile');
@@ -78,18 +96,99 @@ try {
   assert.ok(Number.isInteger(secondNumber) && secondNumber >= 1 && secondNumber <= 6);
   const existing = new Set(simulation.bodies);
   const secondRecipients = new Set();
-  simulation.addBlock({ x: -2.8, z: -2.2 }, origin);
+  simulation.addBlock({ x: -2.8, y: 8, z: -2.2 }, origin);
   settle(() => {
     for (const body of simulation.bodies) {
       if (existing.has(body) && body.userData.generation === 2) secondRecipients.add(body.handle);
     }
   });
   assert.ok(secondRecipients.size <= secondNumber, 'A later shot has its own bounded colour wave');
-  assert.ok(simulation.bodies.filter(body => !existing.has(body)).every(body => body.userData.number === secondNumber));
-  assert.ok(simulation.bodies.some(body => coloured.has(body.handle) && body.userData.generation === 2), 'A later throw can recolour existing cubes');
+  assert.ok(simulation.bodies.filter(body => !existing.has(body)).every(body => body.userData.number === 0), 'Completed or stalled waves hide the number');
   assert.ok(simulation.bodies.every(body => body.userData.progress === 1));
+
+  // Clear the pile, then let a numbered cube settle alone on the platform.
+  // Its unused number must disappear without waiting for a collision.
+  for (const body of simulation.bodies) body.setTranslation({ x: 0, y: -100, z: 0 }, true);
+  simulation.advance(1 / 30, 7);
+  assert.equal(simulation.bodies.length, 0);
+  simulation.addBlock({ x: -3, y: 8, z: -3 }, origin);
+  for (let i = 0; i < 30 && !simulation.bodies.length; i++) simulation.advance(1 / 60, 7);
+  const alone = simulation.bodies[0];
+  assert.ok(alone.userData.number > 0, 'A new throw displays its number while in flight');
+  alone.setTranslation({ x: 0, y: .6, z: 0 }, true);
+  alone.setLinvel({ x: 0, y: 0, z: 0 }, true);
+  alone.setAngvel({ x: 0, y: 0, z: 0 }, true);
+  settle();
+  assert.equal(alone.userData.number, 0, 'An isolated settled cube hides its unused number');
+
+  for (const [name, impulse] of [
+    ['drop', { x: 0, y: 0, z: 0 }],
+    ['left', { x: -2.6, y: 3, z: 2.6 }],
+    ['right', { x: 2.6, y: 3, z: -2.6 }],
+  ]) {
+    for (const body of simulation.bodies) body.setTranslation({ x: 0, y: -100, z: 0 }, true);
+    simulation.advance(1 / 30, 7);
+    simulation.addBlock(impulse, origin);
+    let shot;
+    for (let frame = 0; frame < 30 && !shot; frame++) {
+      simulation.advance(1 / 60, 7);
+      shot = simulation.bodies[0];
+    }
+    assert.ok(shot, `${name} release creates a cube`);
+    const velocity=shot.linvel();
+    assert.ok(Math.abs(velocity.x-impulse.x)<.2 && Math.abs(velocity.z-impulse.z)<.2, `${name} release preserves horizontal direction and speed`);
+  }
 } finally {
   simulation.dispose();
 }
 assert.equal(simulation.addBlock(right, launcherPosition(7)), false, 'Disposed physics rejects input');
+
+// Arrange a short chain: the thrown cube lands on the first cube, while the
+// second touches only the first. Ordinary colour must not jump that contact.
+async function checkContactMode(fire) {
+  let chainSeed = 3;
+  const chainRandom = () => ((chainSeed = Math.imul(chainSeed, 1664525) + 1013904223 | 0) >>> 0) / 4294967296;
+  const world = await createFallingCubes(chainRandom, { fireChance: fire ? 1 : 0 });
+  try {
+    for (let i = 0; i < 1800 && world.active; i++) world.advance(1 / 60, 7);
+    assert.equal(world.active, false);
+    const [first, second, ...others] = world.bodies;
+    for (const body of others) body.setTranslation({ x: 0, y: -100, z: 0 }, true);
+    world.advance(1 / 30, 7);
+    for (const [body, x] of [[first, 0], [second, .98]]) {
+      body.setTranslation({ x, y: .51, z: 0 }, true);
+      body.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
+      body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    }
+    assert.equal(world.readyFire, fire);
+    assert.ok(world.readyNumber >= 2, 'The chain has enough colour budget');
+    first.userData.player = 'computer';
+    world.setReadyColour('#55d8ca', 'human');
+    world.addBlock({ x: 0, y: 0, z: 0 }, { x: -.25, y: 1.55, z: 0 });
+    let shot;
+    let indirect = false;
+    for (let i = 0; i < 1200 && world.active; i++) {
+      world.advance(1 / 60, 7);
+      shot ??= world.bodies.find(body => body !== first && body !== second);
+      if (second.userData.generation === 1 && !second.userData.contacts.has(shot)) indirect = true;
+    }
+    assert.equal(first.userData.generation, 1, 'Direct contact colours the first cube');
+    assert.equal(first.userData.player, 'human', 'A hit takes ownership from the opponent');
+    assert.ok(world.drainColourEvents().some(event => event.body === first && event.previousPlayer === 'computer' && event.player === 'human'), 'Recolouring reports the previous and new owner');
+    assert.equal(indirect, fire, fire ? 'Fire spreads through an indirect contact' : 'Ordinary colour does not spread indirectly');
+  } finally { world.dispose(); }
+}
+await checkContactMode(false);
+await checkContactMode(true);
+for (const [value, expectedNumber, expectedFire] of [[0, 1, false], [.3, 2, true]]) {
+  const world = await createFallingCubes(() => value, { fireChance: 1 });
+  try {
+    for (let i = 0; i < 8; i++) {
+      assert.equal(world.readyNumber, expectedNumber);
+      assert.equal(world.readyFire, expectedFire, 'Only a cube with at least two colours can be on fire');
+      world.addBlock({ x: 0, y: 0, z: 0 }, { x: 0, y: 3, z: 0 });
+    }
+  } finally { world.dispose(); }
+}
 console.log('Isometric: drag direction and speed, perspective, tap rejection, foreground launches, cliff removal, numbered cubes and bounded successive colour waves passed.');

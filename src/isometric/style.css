@@ -1,6 +1,6 @@
 :root {
-  color-scheme: light;
-  background: #d8d8d8;
+  color-scheme: dark;
+  background: #101010;
 }
 
 html, body {
@@ -11,10 +11,98 @@ html, body {
   overscroll-behavior: none;
 }
 
+body {
+  background: radial-gradient(ellipse 65% 55% at 50% 48%, #303030 0%, #1e1e1e 48%, #101010 100%);
+}
+
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: var(--leader-colour, transparent);
+  opacity: var(--leader-opacity, 0);
+  -webkit-mask-image: radial-gradient(ellipse 75% 65% at 50% 48%, #000 0%, transparent 100%);
+  mask-image: radial-gradient(ellipse 75% 65% at 50% 48%, #000 0%, transparent 100%);
+  transition: background-color 1.4s ease, opacity 1.4s ease;
+}
+
 #isometric {
   display: block;
+  position: relative;
+  z-index: 1;
   width: 100%;
   height: 100%;
   touch-action: none;
   cursor: default;
 }
+
+[hidden] { display: none !important; }
+.game-ui { position: fixed; inset: 0; z-index: 2; pointer-events: none; color: #edf6f6; font-family: 'DM Sans', system-ui, sans-serif; --your-colour: #55d8ca; --computer-colour: #ffad85; }
+.game-header { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between; padding: 30px 40px; }
+.game-brand { display: flex; align-items: center; gap: 12px; font-size: 15px; font-weight: 800; letter-spacing: .12em; }
+.brand-mark { font-size: 32px; color: #82dcd2; line-height: 1; }
+.brand-accent { color: #7cc9c8; }
+.game-brand small { display: block; margin-top: 4px; color: #7994a1; font: 9px ui-monospace, monospace; letter-spacing: .16em; }
+.round-label { color: #a4bbc3; font: 10px ui-monospace, monospace; letter-spacing: .16em; }
+.match-bar { position: absolute; top: 110px; left: 50%; width: min(700px, calc(100% - 64px)); transform: translateX(-50%); display: grid; grid-template-columns: 1fr 140px 1fr; align-items: center; gap: 22px; }
+.player-card { display: flex; align-items: center; gap: 13px; padding: 13px 14px; border: 1px solid rgba(184,216,219,.11); border-radius: 12px; background: rgba(11,24,32,.48); transition: border-color .3s, background .3s; }
+.player-card.active { border-color: var(--your-colour); background: rgba(18,39,46,.78); }
+.player-card.opponent.active { border-color: var(--computer-colour); }
+.player-card strong { margin-left: auto; font-size: 24px; font-weight: 600; }
+.player-card.opponent strong { margin-left: 0; margin-right: auto; }
+.player-dot { width: 12px; height: 12px; border-radius: 4px; flex: none; }
+.player-name { font: 10px ui-monospace, monospace; letter-spacing: .08em; white-space: nowrap; }
+.player-name small { display: block; margin-top: 5px; color: #92aab5; font-size: 9px; letter-spacing: .03em; }
+.opponent .player-name { text-align: right; }
+.turn-status { text-align: center; }
+.turn-status > span, .turn-status small { display: block; font: 9px ui-monospace, monospace; letter-spacing: .12em; color: #a4c0c6; white-space: nowrap; }
+.turn-status strong { display: block; margin: 3px 0; font-size: 29px; line-height: 1; font-weight: 500; font-variant-numeric: tabular-nums; }
+.turn-status strong span { margin-left: 2px; font-size: 12px; color: #91aeb7; }
+.gain { position: absolute; top: 29%; left: 50%; transform: translateX(-50%); font-size: clamp(28px, 5vw, 46px); font-weight: 800; text-shadow: 0 3px 25px currentColor; }
+.game-overlay { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; background: rgba(7,14,21,.68); backdrop-filter: blur(8px); pointer-events: auto; }
+.setup-card { box-sizing: border-box; width: min(620px, 100%); max-height: calc(100dvh - 48px); overflow: auto; padding: 36px 40px 28px; border: 1px solid rgba(187,220,219,.16); border-radius: 22px; background: linear-gradient(145deg, rgba(32,54,62,.98), rgba(15,28,38,.98)); box-shadow: 0 24px 80px rgba(0,0,0,.35); }
+.eyebrow { margin: 0 0 12px; color: #8ad8cc; font: 10px ui-monospace, monospace; letter-spacing: .16em; }
+.setup-card h1 { margin: 0; font-size: clamp(34px, 5vw, 48px); font-weight: 600; letter-spacing: -.045em; line-height: 1.1; }
+.setup-card h1 span { color: #8ad8cc; }
+.setup-description { margin: 12px 0 24px; max-width: 430px; color: #a7bec7; font-size: 14px; line-height: 1.6; }
+.picker-layout { display: flex; align-items: center; gap: 32px; padding: 12px 0 24px; }
+.wheel-wrap { position: relative; width: 220px; height: 220px; flex: none; }
+#colour-wheel { display: block; width: 100%; height: 100%; border-radius: 50%; cursor: crosshair; touch-action: none; }
+#wheel-marker { position: absolute; width: 15px; height: 15px; border: 2px solid white; border-radius: 50%; box-shadow: 0 0 0 1px #243139, 0 2px 8px #0007; transform: translate(-50%,-50%); pointer-events: none; }
+.picker-controls { flex: 1; min-width: 0; }
+.picker-controls label { display: block; margin: 0 0 10px; color: #9bb6bd; font: 10px ui-monospace, monospace; letter-spacing: .1em; }
+.hex-control { display: flex; align-items: center; gap: 10px; margin-bottom: 24px; padding: 8px; border: 1px solid #ffffff26; border-radius: 9px; }
+#colour-native { width: 30px; height: 30px; border: 0; padding: 0; background: none; cursor: pointer; }
+#colour-value { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: white; font: 14px ui-monospace, monospace; }
+#colour-brightness { width: 100%; accent-color: #8ad8cc; }
+.picker-controls p { color: #8ba4ae; font-size: 12px; line-height: 1.5; }
+.setup-card button { width: 100%; padding: 16px 18px; border: 0; border-radius: 10px; background: var(--your-colour); color: var(--button-text, #102025); font: 700 11px ui-monospace, monospace; letter-spacing: .12em; text-align: left; cursor: pointer; }
+.setup-card button span { float: right; font-size: 16px; line-height: 10px; }
+.setup-card button:hover { filter: brightness(1.12); }
+.setup-footnote { margin: 16px 0 0; text-align: center; color: #829ba5; font: 9px ui-monospace, monospace; letter-spacing: .1em; }
+.setup-footnote span { margin: 0 7px; }
+.result-card { text-align: center; max-width: 440px; }
+.result-card .setup-description { margin: 14px auto 26px; }
+@media (max-width: 600px) {
+  .game-header { padding: 20px; }
+  .game-brand { font-size: 12px; }
+  .brand-mark { font-size: 26px; }
+  .game-brand small { font-size: 8px; }
+  .round-label { font-size: 9px; }
+  .match-bar { top: 82px; width: calc(100% - 30px); grid-template-columns: 1fr 90px 1fr; gap: 7px; }
+  .player-card { gap: 7px; padding: 10px 8px; }
+  .player-dot { width: 9px; height: 9px; }
+  .player-name { font-size: 8px; }
+  .player-name small { font-size: 8px; }
+  .player-card strong { font-size: 18px; }
+  .turn-status > span, .turn-status small { font-size: 8px; letter-spacing: .03em; }
+  .turn-status strong { font-size: 23px; }
+  .setup-card { padding: 26px 24px 22px; }
+  .picker-layout { gap: 18px; }
+  .wheel-wrap { width: min(42vw, 180px); height: min(42vw, 180px); }
+  .setup-description { font-size: 13px; }
+}
+@media (max-width: 360px) { .game-overlay { padding: 14px; } .setup-card { padding: 22px 18px; } .picker-layout { gap: 12px; } .wheel-wrap { width: 38vw; height: 38vw; } }
+.colour-error { color: #ffb7a4; font-size: 12px; line-height: 1.4; margin: 0 0 12px; }

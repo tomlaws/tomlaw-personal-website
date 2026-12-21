@@ -1,13 +1,21 @@
 import * as THREE from 'three/webgpu';
-import { attribute, texture, uniform, uv, vec2 } from 'three/tsl';
+import { attribute, bumpMap, float, normalView, positionWorld, smoothstep, texture, uniform, uv, vec2 } from 'three/tsl';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { contactShadows, studioEnvironment } from './studio-lighting.js';
-import { createFallingCubes, CUBE_SIZE, CUBE_RADIUS, PLATFORM_SIZE, CLIFF_DEPTH } from './physics.js';
-import { CAMERA_FOV, CAMERA_TARGET_Y, cameraDistance, launcherPosition, recordDragMotion, throwFromDrag } from './throw-gesture.js';
+import { createFallingCubes, CUBE_SIZE, CUBE_RADIUS, PLATFORM_SIZE, PLATFORM_RADIUS, CLIFF_DEPTH } from './physics.js';
+import { CAMERA_TARGET_Y, cameraDistance, launcherPosition, opponentLauncherPosition, recordDragMotion, throwFromDrag } from './throw-gesture.js';
+import { createGameUI } from './game-ui.js';
+import { createMatch } from './match.js';
 import './style.css';
 
 let canvas = document.getElementById('isometric');
 const simulation = await createFallingCubes();
+let match;
+let ui;
+let lastMatchView = '';
+let lastMatchUi = '';
+let lastLeader = null;
+let playerColours = {};
 
 // One small atlas covers all six numerals and a blank tile for the initial pile.
 function createNumberAtlas() {
@@ -21,7 +29,9 @@ function createNumberAtlas() {
   context.font = '700 92px Arial, sans-serif';
   context.textAlign = 'center';
   context.textBaseline = 'middle';
-  context.fillStyle = '#181818';
+  // The atlas modulates the cube's own colour; this medium-grey recess is
+  // shaded by the same lights as the surface instead of painted black.
+  context.fillStyle = '#b6b6b6';
   for (let number = 1; number <= 6; number++) {
     context.fillText(String(number), (number + .5) * tileSize, tileSize * .52);
   }
@@ -33,11 +43,11 @@ function createNumberAtlas() {
 
 function createScene() {
   const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog('#d8d8d8', 36, 90);
+  scene.fog = new THREE.Fog('#1e1e1e', 36, 90);
   scene.environment = studioEnvironment();
   scene.environmentIntensity = .65;
 
-  const camera = new THREE.PerspectiveCamera(CAMERA_FOV, 1, .1, 100);
+  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 100);
 
   const fill = new THREE.HemisphereLight('#ffffff', '#cccccc', 1.05);
   const key = new THREE.DirectionalLight('#ffffff', 1.7);
@@ -54,14 +64,13 @@ function createScene() {
   rim.position.set(5, 8, -9);
   scene.add(fill, key, rim);
 
-  // A pale top and two gently shaded cliff faces set the column apart from the page.
-  const cliffFace = color => new THREE.MeshBasicMaterial({ color, toneMapped: false });
-  const xFace = cliffFace('#c5c5c5');
-  const zFace = cliffFace('#d2d2d2');
-  const topFace = cliffFace('#f7f7f7');
-  const bottomFace = cliffFace('#b9b9b9');
-  const platform = new THREE.Mesh(new THREE.BoxGeometry(PLATFORM_SIZE, CLIFF_DEPTH, PLATFORM_SIZE),
-    [xFace, xFace, topFace, bottomFace, zFace, zFace]);
+  // One lit material lets the normals shade continuously across every rounded edge.
+  const columnFadeStart = uniform(-3);
+  const columnFadeEnd = uniform(-10);
+  const platformMaterial = new THREE.MeshStandardNodeMaterial({ color: '#737373', roughness: .82,
+    metalness: .06, transparent: true, depthWrite: false });
+  platformMaterial.opacityNode = smoothstep(columnFadeEnd, columnFadeStart, positionWorld.y);
+  const platform = new THREE.Mesh(new RoundedBoxGeometry(PLATFORM_SIZE, CLIFF_DEPTH, PLATFORM_SIZE, 7, PLATFORM_RADIUS), platformMaterial);
   platform.position.y = -CLIFF_DEPTH / 2;
   platform.renderOrder = -1;
   scene.add(platform);
@@ -77,13 +86,74 @@ function createScene() {
   const atlas = createNumberAtlas();
   const material = new THREE.MeshPhysicalNodeMaterial({ map: atlas, roughness: .93, metalness: 0, specularIntensity: .08 });
   const faceUV = uv();
-  material.colorNode = texture(atlas, vec2(faceUV.x.add(attribute('cubeNumber', 'float')).div(8), faceUV.y)).rgb;
+  const cubeMark = texture(atlas, vec2(faceUV.x.add(attribute('cubeNumber', 'float')).div(8), faceUV.y));
+  material.colorNode = cubeMark.rgb;
+  material.normalNode = bumpMap(cubeMark, float(.035));
   const launcherNumber = uniform(simulation.readyNumber);
   const launcherColour = uniform(simulation.readyColour.clone());
   const launcherMaterial = material.clone();
-  launcherMaterial.colorNode = texture(atlas, vec2(faceUV.x.add(launcherNumber).div(8), faceUV.y)).rgb.mul(launcherColour);
+  const launcherMark = texture(atlas, vec2(faceUV.x.add(launcherNumber).div(8), faceUV.y));
+  launcherMaterial.colorNode = launcherMark.rgb.mul(launcherColour);
+  launcherMaterial.normalNode = bumpMap(launcherMark, float(.035));
   const launcher = new THREE.Mesh(geometry, launcherMaterial);
   scene.add(launcher);
+  // A rounded, view-dependent rim and a few embers mark the spreading cube.
+  const glowMaterial = new THREE.MeshBasicNodeMaterial({ color: '#ff9a38', transparent: true,
+    depthWrite: false, blending: THREE.AdditiveBlending });
+  glowMaterial.opacityNode = float(1).sub(normalView.z.abs()).pow(1.35).mul(1.1);
+  const emberCanvas = document.createElement('canvas');
+  emberCanvas.width = emberCanvas.height = 32;
+  const emberContext = emberCanvas.getContext('2d');
+  const emberGlow = emberContext.createRadialGradient(16, 16, 0, 16, 16, 16);
+  emberGlow.addColorStop(0, 'rgba(255, 235, 170, .95)');
+  emberGlow.addColorStop(.25, 'rgba(255, 157, 53, .8)');
+  emberGlow.addColorStop(1, 'rgba(255, 115, 28, 0)');
+  emberContext.fillStyle = emberGlow;
+  emberContext.fillRect(0, 0, 32, 32);
+  const emberTexture = new THREE.CanvasTexture(emberCanvas);
+  emberTexture.colorSpace = THREE.SRGBColorSpace;
+  const emberMaterial = new THREE.SpriteMaterial({ map: emberTexture, transparent: true,
+    depthWrite: false, blending: THREE.AdditiveBlending });
+  const haloCanvas = document.createElement('canvas');
+  haloCanvas.width = haloCanvas.height = 64;
+  const haloContext = haloCanvas.getContext('2d');
+  const haloGradient = haloContext.createRadialGradient(32, 32, 5, 32, 32, 32);
+  haloGradient.addColorStop(0, 'rgba(255, 161, 60, .46)');
+  haloGradient.addColorStop(.55, 'rgba(255, 164, 70, .28)');
+  haloGradient.addColorStop(1, 'rgba(255, 157, 63, 0)');
+  haloContext.fillStyle = haloGradient;
+  haloContext.fillRect(0, 0, 64, 64);
+  const haloTexture = new THREE.CanvasTexture(haloCanvas);
+  haloTexture.colorSpace = THREE.SRGBColorSpace;
+  const haloMaterial = new THREE.SpriteMaterial({ map: haloTexture, transparent: true, depthWrite: false });
+  function createFlame() {
+    const group = new THREE.Group();
+    const rim = new THREE.Mesh(geometry, glowMaterial);
+    rim.scale.setScalar(1.025);
+    group.add(rim);
+    for (let i = 0; i < 4; i++) group.add(new THREE.Sprite(emberMaterial));
+    const halo = new THREE.Sprite(haloMaterial);
+    halo.position.set(-.65, -.65, -.65);
+    halo.scale.set(2.25, 2.25, 1);
+    group.add(halo);
+    return group;
+  }
+  function updateFlame(group, position, rotation, time) {
+    group.position.copy(position);
+    group.children[0].quaternion.copy(rotation);
+    for (let i = 0; i < 4; i++) {
+      const phase = (time * .00028 + i / 4) % 1;
+      const angle = i * 2.4;
+      const ember = group.children[i + 1];
+      ember.position.set(Math.cos(angle + phase) * .4, .5 + phase * .85, Math.sin(angle + phase) * .4);
+      const size = .15 * Math.sin(Math.PI * phase);
+      ember.scale.set(size, size, 1);
+    }
+  }
+  const launcherFlame = createFlame();
+  scene.add(launcherFlame);
+  const bodyFlames = new Map();
+  const warmLight = new THREE.Color('#ffae60');
   const transform = new THREE.Object3D();
   const colour = new THREE.Color();
   let capacity = Math.max(64, simulation.bodies.length);
@@ -122,13 +192,23 @@ function createScene() {
       allocateBatches();
     }
     cubes.count = simulation.bodies.length;
+    const fireSources = simulation.bodies.filter(body => body.userData.ownWave?.fire && body.userData.ownWave.remaining > 0)
+      .map(body => body.translation());
+    launcher.visible = match?.state.phase === 'turn';
+    if (launcher.visible && simulation.readyFire) fireSources.push(launcher.position);
     const positions = simulation.bodies.map((body, index) => {
       const position = body.translation();
       transform.position.copy(position);
       transform.quaternion.copy(body.rotation());
       transform.updateMatrix();
       cubes.setMatrixAt(index, transform.matrix);
-      cubes.setColorAt(index, body.userData.colour);
+      colour.copy(body.userData.colour);
+      let warmth = 0;
+      for (const source of fireSources) {
+        const distance = Math.hypot(position.x - source.x, position.y - source.y, position.z - source.z);
+        if (distance > .05) warmth = Math.max(warmth, .12 * Math.max(0, 1 - distance / 2));
+      }
+      cubes.setColorAt(index, colour.lerp(warmLight, warmth));
       numbers.setX(index, body.userData.number);
       return position;
     });
@@ -138,11 +218,31 @@ function createScene() {
     contacts.update(positions);
     launcherNumber.value = simulation.readyNumber;
     launcherColour.value.copy(simulation.readyColour);
+    const time = performance.now();
+    launcherFlame.visible = launcher.visible && simulation.readyFire;
+    if (launcherFlame.visible) updateFlame(launcherFlame, launcher.position, launcher.quaternion, time);
+    const burning = new Set();
+    for (const body of simulation.bodies) {
+      if (!body.userData.ownWave?.fire || body.userData.ownWave.remaining <= 0) continue;
+      burning.add(body.handle);
+      let flame = bodyFlames.get(body.handle);
+      if (!flame) {
+        flame = createFlame();
+        bodyFlames.set(body.handle, flame);
+        scene.add(flame);
+      }
+      updateFlame(flame, body.translation(), body.rotation(), time);
+    }
+    for (const [handle, flame] of bodyFlames) {
+      if (!burning.has(handle)) { scene.remove(flame); bodyFlames.delete(handle); }
+    }
   }
-  return { scene, camera, key, sync, launcher };
+  return { scene, camera, key, sync, launcher, columnFadeStart, columnFadeEnd, platformMaterial };
 }
 
-let { scene, camera, key, sync, launcher } = createScene();
+let { scene, camera, key, sync, launcher, columnFadeStart, columnFadeEnd, platformMaterial } = createScene();
+const neutralColumn = new THREE.Color('#737373');
+const targetColumn = neutralColumn.clone();
 let sceneDisposed = false;
 let viewTop = 6.9;
 
@@ -152,9 +252,14 @@ function fitViewport(activeRenderer) {
   const height = Math.max(1, canvas.clientHeight);
   const aspect = width / height;
   viewTop = Math.max(13.8, 15.5 / aspect) / 2;
+  columnFadeStart.value = -viewTop * .35;
+  columnFadeEnd.value = -viewTop * 1.05;
   const distance = cameraDistance(viewTop);
   const target = new THREE.Vector3(0, CAMERA_TARGET_Y, 0);
-  camera.aspect = aspect;
+  camera.left = -viewTop * aspect;
+  camera.right = viewTop * aspect;
+  camera.top = viewTop;
+  camera.bottom = -viewTop;
   camera.position.setScalar(distance / Math.sqrt(3)).add(target);
   camera.lookAt(target);
   camera.far = distance + viewTop * 3 + 40;
@@ -163,7 +268,8 @@ function fitViewport(activeRenderer) {
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld(true);
   gesture = undefined;
-  launcher.position.copy(launcherPosition(viewTop));
+  launcher.position.copy(match?.state.player === 'computer' && match.state.phase === 'turn'
+    ? opponentLauncherPosition(viewTop) : launcherPosition(viewTop));
   canvas.style.cursor = 'default';
   activeRenderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2, Math.sqrt(3_000_000 / (width * height))));
   activeRenderer.setSize(width, height, false);
@@ -210,8 +316,25 @@ function animate(timestamp) {
   const delta = previousTime === undefined ? 0 : (timestamp - previousTime) / 1000;
   previousTime = timestamp;
   if (simulation.active && simulation.advance(delta, viewTop)) needsRender = true;
+  const columnTransitioning = Math.abs(platformMaterial.color.r - targetColumn.r) + Math.abs(platformMaterial.color.g - targetColumn.g)
+      + Math.abs(platformMaterial.color.b - targetColumn.b) > .001;
+  if (columnTransitioning) {
+    platformMaterial.color.lerp(targetColumn, 1 - Math.exp(-Math.min(delta, .1) * 2));
+    needsRender = true;
+  }
+  if (match?.state.phase === 'turn' && match.state.player === 'computer') {
+    const base = opponentLauncherPosition(viewTop);
+    const elapsed = 10000 - (match.state.deadline - timestamp);
+    const windup = THREE.MathUtils.clamp((elapsed - 450) / 800, 0, 1);
+    const reach = windup * windup * .9;
+    const distance = Math.max(.001, Math.hypot(base.x, base.z));
+    launcher.position.set(base.x - base.x / distance * reach, base.y, base.z - base.z / distance * reach);
+    needsRender = true;
+  }
+  match?.tick(timestamp);
+  if (match?.state.phase === 'turn' && simulation.readyFire) needsRender = true;
   if (needsRender) draw();
-  if (!simulation.active) {
+  if (!simulation.active && !columnTransitioning && (!match || match.state.phase === 'finished')) {
     renderer.setAnimationLoop(null);
     previousTime = undefined;
   }
@@ -219,8 +342,7 @@ function animate(timestamp) {
 
 let gesture;
 function launcherUnitsPerPixel() {
-  const depth = -launcher.position.clone().applyMatrix4(camera.matrixWorldInverse).z;
-  return 2 * viewTop * depth / cameraDistance(viewTop) / Math.max(1, canvas.clientHeight);
+  return 2 * viewTop / Math.max(1, canvas.clientHeight);
 }
 
 function overLauncher(event) {
@@ -233,7 +355,7 @@ function overLauncher(event) {
 }
 
 function beginDrag(event) {
-  if (!renderer || disposed || gesture || event.button !== 0 || event.isPrimary === false || !overLauncher(event)) return;
+  if (!renderer || disposed || match?.state.phase !== 'turn' || match.state.player !== 'human' || gesture || event.button !== 0 || event.isPrimary === false || !overLauncher(event)) return;
   gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp };
   canvas.style.cursor = 'grabbing';
   try { canvas.setPointerCapture(event.pointerId); } catch { /* Capture may be unavailable. */ }
@@ -244,7 +366,7 @@ function moveLauncher(event) {
   const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
   const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
   const offset = right.multiplyScalar((event.clientX - gesture.x) * scale)
-    .addScaledVector(up, (gesture.y - event.clientY) * scale).clampLength(0, 1.25);
+    .addScaledVector(up, (gesture.y - event.clientY) * scale);
   launcher.position.copy(launcherPosition(viewTop)).add(offset);
 }
 
@@ -256,7 +378,7 @@ function moveDrag(event) {
     moveLauncher(event);
     needsRender = true;
     draw();
-  } else if (event.pointerType === 'mouse') {
+  } else if (event.pointerType === 'mouse' && match?.state.phase === 'turn' && match.state.player === 'human') {
     canvas.style.cursor = overLauncher(event) ? 'grab' : 'default';
   }
 }
@@ -265,14 +387,84 @@ function endDrag(event) {
   if (disposed || !gesture || event.pointerId !== gesture.id) return;
   const end = { x: event.clientX, y: event.clientY, time: event.timeStamp };
   recordDragMotion(gesture, end);
-  const impulse = event.button === 0 && event.isPrimary !== false && throwFromDrag(gesture, end, canvas.clientHeight);
+  const impulse = event.button === 0 && event.isPrimary !== false && throwFromDrag(gesture, end, canvas.clientHeight, launcherUnitsPerPixel());
   const wasActive = simulation.active;
-  if (impulse) {
+  if (impulse && match?.state.phase === 'turn' && match.state.player === 'human') {
     moveLauncher(event);
-    simulation.addBlock(impulse, launcher.position);
+    if (simulation.addBlock(impulse, launcher.position)) match.submit();
   }
   cancelDrag();
   if (!wasActive && simulation.active && renderer && !document.hidden) {
+    previousTime = undefined;
+    renderer.setAnimationLoop(animate);
+  }
+}
+
+function automaticThrow(player) {
+  if (!match || match.state.phase !== 'turn' || match.state.player !== player) return;
+  // A little variation keeps the opponent's aim imperfect.
+  const candidates = simulation.bodies.filter(body => {
+    const p = body.translation();
+    return body.userData.player !== player && p.y >= 0 && Math.abs(p.x) < PLATFORM_SIZE / 2 - .5 && Math.abs(p.z) < PLATFORM_SIZE / 2 - .5;
+  });
+  const target = candidates.length ? candidates[Math.floor(Math.random() * candidates.length)].translation() : { x: 0, y: .5, z: 0 };
+  let origin, impulse;
+  if (player === 'computer') {
+    origin = { x: launcher.position.x, y: launcher.position.y, z: launcher.position.z };
+    const duration = 1.35;
+    const travel = (1 - Math.exp(-.2 * duration)) / .2;
+    const aimX = target.x + (Math.random() - .5) * .8;
+    const aimZ = target.z + (Math.random() - .5) * .8;
+    impulse = { x: (aimX - origin.x) / travel, z: (aimZ - origin.z) / travel,
+      y: (target.y + 1 - origin.y + 15 * (duration - travel) / .2) / travel };
+  } else {
+    origin = { x: target.x + (Math.random() - .5) * 1.1, y: Math.max(3, target.y + 3), z: target.z + (Math.random() - .5) * 1.1 };
+    impulse = { x: 0, y: -1, z: 0 };
+  }
+  if (simulation.addBlock(impulse, origin)) {
+    match.submit();
+    cancelDrag();
+    needsRender = true;
+  }
+}
+
+function opponentColour(human) {
+  const colour = new THREE.Color(human);
+  const hsl = colour.getHSL({}, THREE.SRGBColorSpace);
+  const opponent = new THREE.Color().setHSL((hsl.h + .5) % 1, .78, .62, THREE.SRGBColorSpace);
+  return `#${opponent.getHexString(THREE.SRGBColorSpace)}`;
+}
+
+function startMatch(humanColour) {
+  const computerColour = opponentColour(humanColour);
+  playerColours = { human: humanColour, computer: computerColour };
+  ui.start(humanColour, computerColour);
+  match = createMatch({ simulation, humanColour, computerColour,
+    onAutomaticThrow: automaticThrow,
+    onChange(state) {
+      const leader = state.scores.human === state.scores.computer ? null
+        : state.scores.human > state.scores.computer ? 'human' : 'computer';
+      if (leader !== lastLeader) {
+        lastLeader = leader;
+        targetColumn.copy(neutralColumn);
+        if (leader) targetColumn.lerp(new THREE.Color(playerColours[leader]), .48);
+        document.body.style.setProperty('--leader-colour', leader ? playerColours[leader] : '#808080');
+        document.body.style.setProperty('--leader-opacity', leader ? '.18' : '0');
+      }
+      const uiState = `${state.phase}:${state.player}:${state.round}:${Math.ceil(state.remaining)}:${state.count}:${state.scores.human}:${state.scores.computer}`;
+      if (uiState !== lastMatchUi) { lastMatchUi = uiState; ui.update(state); }
+      const view = `${state.phase}:${state.player}:${state.round}`;
+      if (view !== lastMatchView) {
+        lastMatchView = view;
+        needsRender = true;
+        if (state.phase === 'turn') launcher.position.copy(state.player === 'computer'
+          ? opponentLauncherPosition(viewTop) : launcherPosition(viewTop));
+        if (state.phase !== 'turn' || state.player !== 'human') canvas.style.cursor = 'default';
+      }
+    },
+    onFinish(scores) { ui.finish(scores); needsRender = true; },
+  });
+  if (renderer && !document.hidden) {
     previousTime = undefined;
     renderer.setAnimationLoop(animate);
   }
@@ -296,7 +488,7 @@ function resume() {
     return;
   }
   resize();
-  if (simulation.active) renderer.setAnimationLoop(animate);
+  if (simulation.active || (match && match.state.phase !== 'finished')) renderer.setAnimationLoop(animate);
 }
 
 function releaseRenderer(active) {
@@ -321,7 +513,7 @@ function freshCanvas() {
   canvas = next;
   // A fresh scene also clears the shadow nodes cached by the previous GPU backend.
   gesture = undefined;
-  ({ scene, camera, key, sync, launcher } = createScene());
+  ({ scene, camera, key, sync, launcher, columnFadeStart, columnFadeEnd, platformMaterial } = createScene());
   sceneDisposed = false;
 }
 
@@ -414,6 +606,9 @@ function dispose() {
   disposed = true;
   renderer?.setAnimationLoop(null);
   simulation.dispose();
+  ui?.dispose();
+  document.body.style.removeProperty('--leader-colour');
+  document.body.style.removeProperty('--leader-opacity');
   disposeScene();
   releaseRenderer(renderer);
   renderer = undefined;
@@ -469,4 +664,5 @@ window.addEventListener('pagehide', onPageHide);
 import.meta.hot?.dispose(dispose);
 
 const forceWebGL = new URLSearchParams(location.search).get('renderer') === 'webgl';
+ui = createGameUI({ onStart: startMatch, onRestart: () => location.reload() });
 await startRenderer(forceWebGL || !navigator.gpu);
