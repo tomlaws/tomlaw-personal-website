@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { contactShadows, studioEnvironment } from './studio-lighting.js';
 import { createFallingCubes, CUBE_SIZE, CUBE_RADIUS, PLATFORM_SIZE, CLIFF_DEPTH } from './physics.js';
-import { throwFromDrag } from './throw-gesture.js';
+import { CAMERA_FOV, CAMERA_TARGET_Y, cameraDistance, chargeProgress, launcherPosition, throwFromDrag } from './throw-gesture.js';
 import './style.css';
 
 let canvas = document.getElementById('isometric');
@@ -13,10 +13,7 @@ function createScene() {
   scene.environment = studioEnvironment();
   scene.environmentIntensity = .65;
 
-  const camera = new THREE.OrthographicCamera(-10, 10, 10, -10, .1, 100);
-  const target = new THREE.Vector3(0, .9, 0);
-  camera.position.copy(target).add(new THREE.Vector3(20, 20, 20));
-  camera.lookAt(target);
+  const camera = new THREE.PerspectiveCamera(CAMERA_FOV, 1, .1, 100);
 
   const fill = new THREE.HemisphereLight('#ffffff', '#cccccc', 1.05);
   const key = new THREE.DirectionalLight('#ffffff', 1.7);
@@ -54,6 +51,14 @@ function createScene() {
 
   const geometry = new RoundedBoxGeometry(CUBE_SIZE, CUBE_SIZE, CUBE_SIZE, 5, CUBE_RADIUS);
   const material = new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: .93, metalness: 0, specularIntensity: .08 });
+  const launcher = new THREE.Mesh(geometry, material.clone());
+  launcher.material.color.copy(simulation.readyColour);
+  scene.add(launcher);
+  const chargeSegments = 64;
+  const chargeRing = new THREE.Mesh(new THREE.RingGeometry(.98, 1.025, chargeSegments),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: .75, depthWrite: false, toneMapped: false, fog: false }));
+  chargeRing.visible = false;
+  scene.add(chargeRing);
   const transform = new THREE.Object3D();
   const colour = new THREE.Color();
   let capacity = Math.max(64, simulation.bodies.length);
@@ -80,7 +85,7 @@ function createScene() {
   }
   allocateBatches();
 
-  function sync() {
+  function sync(charge = 0) {
     if (simulation.bodies.length > capacity) {
       capacity = Math.max(capacity * 2, simulation.bodies.length);
       allocateBatches();
@@ -98,24 +103,41 @@ function createScene() {
     cubes.instanceMatrix.needsUpdate = true;
     cubes.instanceColor.needsUpdate = true;
     contacts.update(positions);
+    launcher.material.color.copy(simulation.readyColour);
+    chargeRing.visible = charge > 0;
+    if (chargeRing.visible) {
+      chargeRing.position.copy(launcher.position);
+      chargeRing.quaternion.copy(camera.quaternion);
+      chargeRing.material.color.copy(simulation.readyColour);
+      chargeRing.geometry.setDrawRange(0, Math.ceil(charge * chargeSegments) * 6);
+    }
   }
-  return { scene, camera, key, sync };
+  return { scene, camera, key, sync, launcher };
 }
 
-let { scene, camera, key, sync } = createScene();
+let { scene, camera, key, sync, launcher } = createScene();
 let sceneDisposed = false;
+let viewTop = 6.9;
 
 // Keep the composition fully visible at narrow and wide aspect ratios.
 function fitViewport(activeRenderer) {
   const width = Math.max(1, canvas.clientWidth);
   const height = Math.max(1, canvas.clientHeight);
   const aspect = width / height;
-  const span = Math.max(13.8, 15.5 / aspect);
-  camera.left = -span * aspect / 2;
-  camera.right = span * aspect / 2;
-  camera.top = span / 2;
-  camera.bottom = -span / 2;
+  viewTop = Math.max(13.8, 15.5 / aspect) / 2;
+  const distance = cameraDistance(viewTop);
+  const target = new THREE.Vector3(0, CAMERA_TARGET_Y, 0);
+  camera.aspect = aspect;
+  camera.position.setScalar(distance / Math.sqrt(3)).add(target);
+  camera.lookAt(target);
+  camera.far = distance + viewTop * 3 + 40;
+  scene.fog.near = distance + 1.4;
+  scene.fog.far = distance + 55;
   camera.updateProjectionMatrix();
+  camera.updateMatrixWorld(true);
+  gesture = undefined;
+  launcher.position.copy(launcherPosition(viewTop));
+  canvas.style.cursor = 'default';
   activeRenderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2, Math.sqrt(3_000_000 / (width * height))));
   activeRenderer.setSize(width, height, false);
 }
@@ -134,7 +156,7 @@ function draw() {
     if (needsResize) fitViewport(active);
     needsResize = false;
     needsRender = false;
-    sync();
+    sync(gesture?.charge);
     active.render(scene, camera);
     if (active.backend.isWebGPUBackend) {
       // Only one frame may remain in flight, even under GPU load.
@@ -160,43 +182,92 @@ function animate(timestamp) {
   if (!renderer || disposed || document.hidden) return;
   const delta = previousTime === undefined ? 0 : (timestamp - previousTime) / 1000;
   previousTime = timestamp;
-  if (simulation.advance(delta, camera.top)) {
-    needsRender = true;
-    draw();
+  if (simulation.active && simulation.advance(delta, viewTop)) needsRender = true;
+  if (gesture) {
+    const progress = chargeProgress(timestamp - gesture.time);
+    if (progress !== gesture.charge) {
+      gesture.charge = progress;
+      needsRender = true;
+    }
   }
-  if (!simulation.active) {
+  if (needsRender) draw();
+  if (!simulation.active && (!gesture || gesture.charge >= 1)) {
     renderer.setAnimationLoop(null);
     previousTime = undefined;
   }
 }
 
 let gesture;
+function launcherUnitsPerPixel() {
+  const depth = -launcher.position.clone().applyMatrix4(camera.matrixWorldInverse).z;
+  return 2 * viewTop * depth / cameraDistance(viewTop) / Math.max(1, canvas.clientHeight);
+}
+
+function overLauncher(event) {
+  const bounds = canvas.getBoundingClientRect();
+  const projected = launcher.position.clone().project(camera);
+  const x = bounds.left + (projected.x + 1) * bounds.width / 2;
+  const y = bounds.top + (1 - projected.y) * bounds.height / 2;
+  const radius = Math.max(28, CUBE_SIZE * .9 / launcherUnitsPerPixel());
+  return Math.hypot(event.clientX - x, event.clientY - y) <= radius;
+}
+
 function beginDrag(event) {
-  if (event.button !== 0 || event.isPrimary === false || disposed) return;
-  gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp };
-  if (event.target === canvas) {
-    try { canvas.setPointerCapture(event.pointerId); } catch { /* Capture may be unavailable. */ }
+  if (!renderer || disposed || gesture || event.button !== 0 || event.isPrimary === false || !overLauncher(event)) return;
+  gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp, charge: 0 };
+  canvas.style.cursor = 'grabbing';
+  if (!simulation.active) {
+    previousTime = undefined;
+    renderer.setAnimationLoop(animate);
+  }
+  try { canvas.setPointerCapture(event.pointerId); } catch { /* Capture may be unavailable. */ }
+}
+
+function moveLauncher(event) {
+  const scale = launcherUnitsPerPixel();
+  const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+  const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+  const offset = right.multiplyScalar((event.clientX - gesture.x) * scale)
+    .addScaledVector(up, (gesture.y - event.clientY) * scale).clampLength(0, 1.25);
+  launcher.position.copy(launcherPosition(viewTop)).add(offset);
+}
+
+function moveDrag(event) {
+  if (!renderer || disposed) return;
+  if (gesture) {
+    if (event.pointerId !== gesture.id) return;
+    moveLauncher(event);
+    needsRender = true;
+    draw();
+  } else if (event.pointerType === 'mouse') {
+    canvas.style.cursor = overLauncher(event) ? 'grab' : 'default';
   }
 }
 
 function endDrag(event) {
   if (disposed || !gesture || event.pointerId !== gesture.id) return;
-  const start = gesture;
-  gesture = undefined;
-  if (event.button !== 0 || event.isPrimary === false) return;
-  const impulse = throwFromDrag(start,
-    { x: event.clientX, y: event.clientY, time: event.timeStamp },
-    Math.min(canvas.clientWidth, canvas.clientHeight));
-  if (!impulse) return;
+  const impulse = event.button === 0 && event.isPrimary !== false && throwFromDrag(gesture,
+    { x: event.clientX, y: event.clientY, time: event.timeStamp }, canvas.clientHeight);
   const wasActive = simulation.active;
-  simulation.addBlock(impulse);
-  if (!wasActive && renderer && !document.hidden) {
+  if (impulse) {
+    moveLauncher(event);
+    simulation.addBlock(impulse, launcher.position);
+  }
+  cancelDrag();
+  if (!wasActive && simulation.active && renderer && !document.hidden) {
     previousTime = undefined;
     renderer.setAnimationLoop(animate);
   }
 }
 
-function cancelDrag() { gesture = undefined; }
+function cancelDrag(event) {
+  if (!gesture || (event?.type === 'pointercancel' && event.pointerId !== gesture.id)) return;
+  gesture = undefined;
+  launcher.position.copy(launcherPosition(viewTop));
+  canvas.style.cursor = 'default';
+  needsRender = true;
+  draw();
+}
 
 function resume() {
   previousTime = undefined;
@@ -231,7 +302,8 @@ function freshCanvas() {
   canvas.replaceWith(next);
   canvas = next;
   // A fresh scene also clears the shadow nodes cached by the previous GPU backend.
-  ({ scene, camera, key, sync } = createScene());
+  gesture = undefined;
+  ({ scene, camera, key, sync, launcher } = createScene());
   sceneDisposed = false;
 }
 
@@ -331,6 +403,7 @@ function dispose() {
   window.removeEventListener('pagehide', onPageHide);
   window.removeEventListener('resize', resize);
   document.removeEventListener('pointerdown', beginDrag, true);
+  document.removeEventListener('pointermove', moveDrag, true);
   document.removeEventListener('pointerup', endDrag, true);
   document.removeEventListener('pointercancel', cancelDrag, true);
   window.removeEventListener('blur', cancelDrag);
@@ -368,6 +441,7 @@ function onPageHide(event) {
 window.addEventListener('resize', resize);
 const pointerOptions = { capture: true, passive: true };
 document.addEventListener('pointerdown', beginDrag, pointerOptions);
+document.addEventListener('pointermove', moveDrag, pointerOptions);
 document.addEventListener('pointerup', endDrag, pointerOptions);
 document.addEventListener('pointercancel', cancelDrag, pointerOptions);
 window.addEventListener('blur', cancelDrag);

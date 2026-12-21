@@ -1,5 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Color, SRGBColorSpace } from 'three';
+import { throwTarget } from './throw-gesture.js';
 
 export const CUBE_SIZE = 1;
 export const CUBE_COUNT = 36;
@@ -24,19 +25,8 @@ function randomRotation(random) {
   };
 }
 
-// Estimate the lateral travel under Rapier's linear damping so a thrown cube
-// crosses the requested direction and reaches the platform from above.
-function travelTime(height, downward, damping) {
-  const terminal = GRAVITY / damping;
-  let low = 0;
-  let high = 10;
-  for (let i = 0; i < 14; i++) {
-    const time = (low + high) / 2;
-    const distance = terminal * time + (downward - terminal) * -Math.expm1(-damping * time) / damping;
-    if (distance < height - CUBE_SIZE / 2) low = time;
-    else high = time;
-  }
-  return -Math.expm1(-damping * (low + high) / 2) / damping;
+function randomColour(random) {
+  return new Color().setHSL(random(), .72, .56, SRGBColorSpace);
 }
 
 export async function createFallingCubes(random = Math.random) {
@@ -57,14 +47,40 @@ export async function createFallingCubes(random = Math.random) {
   let initialLaunched = 0;
   const queued = [];
   let colourGeneration = 0;
+  let readyColour = randomColour(random);
   const firstSide = Math.floor(random() * 4);
   let elapsed = 0;
   let accumulator = 0;
   let nextDrop = .18;
   let disposed = false;
 
-  function launch(viewTop, impulse) {
-    const colourful = Boolean(impulse);
+  function createBody(position, velocity, damping, targetColour, generation, rotation) {
+    const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
+      .setTranslation(position.x, position.y, position.z)
+      .setLinvel(velocity.x, velocity.y, velocity.z)
+      .setRotation(rotation)
+      .setAngvel({ x: (random() - .5) * 5, y: (random() - .5) * 5, z: (random() - .5) * 5 })
+      .setLinearDamping(damping)
+      .setAngularDamping(.65)
+      .setCanSleep(true)
+      .setCcdEnabled(true));
+    // The collider has the same rounded corners and outer dimensions as the mesh.
+    const collider = world.createCollider(RAPIER.ColliderDesc.roundCuboid(halfCore, halfCore, halfCore, CUBE_RADIUS)
+      .setMass(1).setFriction(.9).setRestitution(.05).setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS), body);
+    body.userData = {
+      colour: targetColour.clone(),
+      fromColour: targetColour.clone(),
+      targetColour,
+      generation,
+      progress: 1,
+      contacts: new Set(),
+      colliderHandle: collider.handle,
+    };
+    cubeByCollider.set(collider.handle, body);
+    bodies.push(body);
+  }
+
+  function launchInitial(viewTop) {
     const angle = random() * 2 * Math.PI;
     const radius = 2.3 * Math.sqrt(random());
     let targetX = Math.cos(angle) * radius;
@@ -73,9 +89,7 @@ export async function createFallingCubes(random = Math.random) {
     const speed = .35 + random() * 1.05;
     let vx = Math.cos(heading) * speed;
     let vz = Math.sin(heading) * speed;
-    // Scatter a few launches toward different edges, letting collisions and
-    // momentum determine whether they catch the rim or tumble over it.
-    const edgeLaunch = !colourful && initialLaunched % 8 === 6;
+    const edgeLaunch = initialLaunched % 8 === 6;
     if (edgeLaunch) {
       const side = (firstSide + Math.floor(initialLaunched / 8)) % 4;
       const outward = side * Math.PI / 2;
@@ -87,56 +101,28 @@ export async function createFallingCubes(random = Math.random) {
       vx = dx * (1.4 + random() * .7);
       vz = dz * (1.4 + random() * .7);
     }
-    if (impulse) {
-      vx = impulse.x;
-      vz = impulse.z;
-      targetX = targetX * .45 + vx * .08;
-      targetZ = targetZ * .45 + vz * .08;
-    }
-    const damping = colourful ? .65 : 1.2;
     const downward = 7.5 + random() * 2.5;
-    // Even at tall phone aspect ratios, every spawn begins above the viewport.
-    let height = Math.max(12, (viewTop + 5) / Math.sqrt(2 / 3) + 1) + random() * 1.6;
+    const height = Math.max(12, (viewTop + 5) / Math.sqrt(2 / 3) + 1) + random() * 1.6;
     const duration = (Math.sqrt(downward ** 2 + 2 * GRAVITY * (height - .5)) - downward) / GRAVITY;
-    let travel = duration * (edgeLaunch ? .55 : 1);
-    if (colourful) {
-      for (let attempt = 0; attempt < 4; attempt++) {
-        travel = travelTime(height, downward, damping);
-        const projectedY = Math.sqrt(2 / 3) * (height - .9)
-          - (targetX + targetZ - (vx + vz) * travel) / Math.sqrt(6);
-        if (projectedY >= viewTop + 2) break;
-        height += (viewTop + 2 - projectedY) / Math.sqrt(2 / 3) + .3;
-      }
-      travel = travelTime(height, downward, damping);
-    }
-    const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
-      .setTranslation(targetX - vx * travel, height, targetZ - vz * travel)
-      .setLinvel(vx, -downward, vz)
-      .setRotation(randomRotation(random))
-      .setAngvel({ x: (random() - .5) * 5, y: (random() - .5) * 5, z: (random() - .5) * 5 })
-      .setLinearDamping(damping)
-      .setAngularDamping(.65)
-      .setCanSleep(true)
-      .setCcdEnabled(true));
-    // The collider has the same rounded corners and outer dimensions as the mesh.
-    const collider = world.createCollider(RAPIER.ColliderDesc.roundCuboid(halfCore, halfCore, halfCore, CUBE_RADIUS)
-      .setMass(1).setFriction(.9).setRestitution(.05).setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS), body);
-    const targetColour = colourful ? new Color().setHSL(random(), .72, .56, SRGBColorSpace) : BLACK;
-    body.userData = {
-      colour: targetColour.clone(),
-      fromColour: targetColour.clone(),
-      targetColour,
-      generation: colourful ? ++colourGeneration : 0,
-      progress: 1,
-      contacts: new Set(),
-      colliderHandle: collider.handle,
-    };
-    cubeByCollider.set(collider.handle, body);
-    bodies.push(body);
-    if (colourful) queued.shift();
-    else initialLaunched++;
-    // A short interval lets consecutive drops enter separately, even during rapid tapping.
-    nextDrop = elapsed + .115 + .055 * random();
+    const travel = duration * (edgeLaunch ? .55 : 1);
+    createBody({ x: targetX - vx * travel, y: height, z: targetZ - vz * travel },
+      { x: vx, y: -downward, z: vz }, 1.2, BLACK, 0, randomRotation(random));
+    initialLaunched++;
+  }
+
+  function launchThrow(request) {
+    const { origin, impulse, colour, rotation } = request;
+    const target = throwTarget(impulse, origin, PLATFORM_SIZE);
+    const dx = target.x - origin.x;
+    const dz = target.z - origin.z;
+    const distance = Math.hypot(dx, dz);
+    const damping = .65;
+    const duration = Math.min(3.1, Math.max(1.25, 1.05 + distance / 14));
+    // Integrate a damped ballistic arc to the aim point, starting at the visible cube.
+    const travel = -Math.expm1(-damping * duration) / damping;
+    const vy = (.65 - origin.y + GRAVITY / damping * (duration - travel)) / travel;
+    createBody(origin, { x: dx / travel, y: vy, z: dz / travel }, damping,
+      colour, ++colourGeneration, rotation);
   }
 
   function updateContacts() {
@@ -190,12 +176,16 @@ export async function createFallingCubes(random = Math.random) {
 
   return {
     bodies,
-    addBlock(impulse) {
-      if (disposed || !impulse || !Number.isFinite(impulse.x) || !Number.isFinite(impulse.z)) return false;
+    get readyColour() { return readyColour; },
+    addBlock(impulse, origin, rotation = { x: 0, y: 0, z: 0, w: 1 }) {
+      if (disposed || !impulse || !origin) return false;
+      if (![impulse.x, impulse.z, origin.x, origin.y, origin.z].every(Number.isFinite)) return false;
       const speed = Math.hypot(impulse.x, impulse.z);
       if (speed === 0) return false;
       const scale = Math.min(1, 8 / speed);
-      queued.push({ x: impulse.x * scale, z: impulse.z * scale });
+      queued.push({ impulse: { x: impulse.x * scale, z: impulse.z * scale },
+        origin: { ...origin }, rotation: { ...rotation }, colour: readyColour });
+      readyColour = randomColour(random);
       return true;
     },
     get active() {
@@ -208,7 +198,11 @@ export async function createFallingCubes(random = Math.random) {
       while (accumulator >= STEP) {
         accumulator -= STEP;
         elapsed += STEP;
-        if (elapsed >= nextDrop && (queued.length > 0 || initialLaunched < CUBE_COUNT)) launch(viewTop, queued[0]);
+        if (elapsed >= nextDrop && (queued.length > 0 || initialLaunched < CUBE_COUNT)) {
+          if (queued.length) launchThrow(queued.shift());
+          else launchInitial(viewTop);
+          nextDrop = elapsed + .115 + .055 * random();
+        }
         world.step(events);
         updateContacts();
         spreadColour();

@@ -16,9 +16,5 @@ html, body {
   width: 100%;
   height: 100%;
   touch-action: none;
-  cursor: grab;
-}
-
-#isometric:active {
-  cursor: grabbing;
+  cursor: default;
 }
