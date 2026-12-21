@@ -10,6 +10,7 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
     for (const body of simulation.bodies) {
       const player = body.userData.player;
       if (!(player in score)) continue;
+      if (body.userData.landed === false) continue;
       const p = body.translation();
       if (p.y >= -.15 && Math.abs(p.x) <= PLATFORM_SIZE / 2 + .35 && Math.abs(p.z) <= PLATFORM_SIZE / 2 + .35) score[player]++;
     }

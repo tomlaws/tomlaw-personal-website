@@ -7,6 +7,7 @@ const bodies = [
   { userData: { player: 'computer' }, translation: () => ({x:1,y:.5,z:0}) },
   { userData: { player: 'computer' }, translation: () => ({x:20,y:.5,z:0}) },
   { userData: { player: 'human' }, translation: () => ({x:0,y:-2,z:0}) },
+  { userData: { player: 'human', landed: false }, translation: () => ({x:0,y:10,z:0}) },
 ];
 const simulation = { active: true, bodies, setReadyColour(colour, player) { this.ready = { colour, player }; }, drainColourEvents() { return events.splice(0); } };
 let finish, automatic = [], updates = 0, game;

@@ -4,7 +4,7 @@ import { Color, SRGBColorSpace } from 'three';
 export const CUBE_SIZE = 1;
 export const CUBE_COUNT = 36;
 export const CUBE_RADIUS = .095;
-export const PLATFORM_SIZE = 6.4;
+export const PLATFORM_SIZE = 7.6;
 // Extend the column well below the visible scene, including tall mobile views.
 export const CLIFF_DEPTH = PLATFORM_SIZE * 8;
 export const PLATFORM_RADIUS = .32;
@@ -42,7 +42,7 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
 
   // All four edges are open: the collider is only the finite cliff platform.
   const halfGround = PLATFORM_SIZE / 2;
-  world.createCollider(RAPIER.ColliderDesc.roundCuboid(halfGround - PLATFORM_RADIUS,
+  const ground = world.createCollider(RAPIER.ColliderDesc.roundCuboid(halfGround - PLATFORM_RADIUS,
     CLIFF_DEPTH / 2 - PLATFORM_RADIUS, halfGround - PLATFORM_RADIUS, PLATFORM_RADIUS)
     .setTranslation(0, -CLIFF_DEPTH / 2, 0).setFriction(.9).setRestitution(.05));
   const bodies = [];
@@ -74,13 +74,15 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
     // The collider has the same rounded corners and outer dimensions as the mesh.
     const collider = world.createCollider(RAPIER.ColliderDesc.roundCuboid(halfCore, halfCore, halfCore, CUBE_RADIUS)
       .setMass(1).setFriction(.9).setRestitution(.05).setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS), body);
-    const wave = number ? { remaining: number, owner: body, fire, player } : null;
+    const wave = number ? { remaining: number, total: number, completed: 0, owner: body, fire, player } : null;
     body.userData = {
       colour: targetColour.clone(),
       fromColour: targetColour.clone(),
       targetColour,
       generation,
       player,
+      landed: generation === 0,
+      pendingWave: null,
       number,
       wave,
       ownWave: wave,
@@ -94,7 +96,7 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
 
   function launchInitial(viewTop) {
     const angle = random() * 2 * Math.PI;
-    const radius = 2.3 * Math.sqrt(random());
+    const radius = (PLATFORM_SIZE / 2 - .9) * Math.sqrt(random());
     let targetX = Math.cos(angle) * radius;
     let targetZ = Math.sin(angle) * radius;
     const heading = random() * 2 * Math.PI;
@@ -131,6 +133,10 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
     events.drainCollisionEvents((a, b, started) => {
       const first = cubeByCollider.get(a);
       const second = cubeByCollider.get(b);
+      if (started) {
+        if (first && (b === ground.handle || second?.userData.landed)) first.userData.landed = true;
+        if (second && (a === ground.handle || first?.userData.landed)) second.userData.landed = true;
+      }
       if (!first || !second) return;
       if (started) {
         first.userData.contacts.add(second);
@@ -149,6 +155,17 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
       state.progress = Math.min(1, state.progress + STEP / COLOUR_DURATION);
       const t = state.progress;
       state.colour.lerpColors(state.fromColour, state.targetColour, t * t * (3 - 2 * t));
+      if (state.progress >= 1 && state.pendingWave) {
+        const wave = state.pendingWave;
+        state.pendingWave = null;
+        wave.completed++;
+        if (wave.owner.userData.ownWave === wave) wave.owner.userData.number = wave.total - wave.completed;
+        if (wave.player !== null) {
+          const previousPlayer = state.player;
+          state.player = wave.player;
+          if (previousPlayer !== state.player) colourEvents.push({ player: state.player, previousPlayer, body });
+        }
+      }
     }
     for (const body of bodies) {
       const state = body.userData;
@@ -173,16 +190,10 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
       state.fromColour.copy(state.colour);
       state.targetColour = source.targetColour;
       state.generation = source.generation;
-      if (source.wave.player !== null) {
-        const previousPlayer = state.player;
-        state.player = source.wave.player;
-        colourEvents.push({ player: state.player, previousPlayer, body });
-      }
+      state.pendingWave = source.wave;
       // Each throw shares one finite budget across every cube in its colour wave.
       state.wave = source.wave;
       state.wave.remaining--;
-      if (state.wave.owner.userData.ownWave === state.wave)
-        state.wave.owner.userData.number = state.wave.remaining;
       state.progress = 0;
     }
   }

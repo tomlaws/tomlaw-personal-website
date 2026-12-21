@@ -78,19 +78,22 @@ try {
   simulation.advance(1 / 60, 7);
   const thrown = simulation.bodies.find(body => !initial.has(body.handle));
   assert.ok(thrown && Math.abs(thrown.translation().x - origin.x) < 1 && Math.abs(thrown.translation().y - origin.y) < 1, 'Thrown cube starts at the launcher');
+  assert.equal(thrown.userData.landed, false, 'An airborne projectile is not yet on the arena');
   assert.ok(thrown.linvel().x < 0 && thrown.linvel().z < 0 && thrown.linvel().y > 0, 'An upward drag launches toward the platform');
   assert.ok(thrown.userData.targetColour.equals(firstColour), 'The thrown body retains the launcher colour');
   assert.equal(thrown.userData.number, firstNumber, 'The thrown body retains its visible number');
   let intermediate = false;
   let sawCountdown = false;
   const firstRecipients = new Set();
+  const completedRecipients = new Set();
   settle(() => {
     intermediate ||= simulation.bodies.some(body => initial.has(body.handle) && body.userData.progress > 0 && body.userData.progress < 1);
     for (const body of simulation.bodies) {
       if (body !== thrown && body.userData.generation === 1) firstRecipients.add(body.handle);
+      if (body !== thrown && body.userData.generation === 1 && body.userData.progress >= 1) completedRecipients.add(body.handle);
     }
     if (simulation.bodies.includes(thrown) && thrown.userData.ownWave) {
-      assert.equal(thrown.userData.number, firstNumber - firstRecipients.size, 'Displayed number follows the shared colour budget');
+      assert.equal(thrown.userData.number, firstNumber - completedRecipients.size, 'Displayed number changes when colouring completes');
       sawCountdown ||= thrown.userData.number < firstNumber;
     }
   });
@@ -182,14 +185,23 @@ async function checkContactMode(fire) {
     world.addBlock({ x: 0, y: 0, z: 0 }, { x: -.25, y: 1.55, z: 0 });
     let shot;
     let indirect = false;
+    let sawTransition = false;
+    const colourEvents = [];
     for (let i = 0; i < 1200 && world.active; i++) {
       world.advance(1 / 60, 7);
       shot ??= world.bodies.find(body => body !== first && body !== second);
+      colourEvents.push(...world.drainColourEvents());
+      if (first.userData.generation === 1 && first.userData.progress < 1) {
+        sawTransition = true;
+        assert.equal(first.userData.player, 'computer', 'Ownership remains unchanged while the new colour is still appearing');
+        assert.ok(!colourEvents.some(event => event.body === first), 'No score event occurs before the colour finishes');
+      }
       if (second.userData.generation === 1 && !second.userData.contacts.has(shot)) indirect = true;
     }
     assert.equal(first.userData.generation, 1, 'Direct contact colours the first cube');
+    assert.ok(sawTransition, 'The colour transition was observed before scoring');
     assert.equal(first.userData.player, 'human', 'A hit takes ownership from the opponent');
-    assert.ok(world.drainColourEvents().some(event => event.body === first && event.previousPlayer === 'computer' && event.player === 'human'), 'Recolouring reports the previous and new owner');
+    assert.ok(colourEvents.some(event => event.body === first && event.previousPlayer === 'computer' && event.player === 'human'), 'Recolouring reports the previous and new owner');
     assert.equal(indirect, fire, fire ? 'Fire spreads through an indirect contact' : 'Ordinary colour does not spread indirectly');
   } finally { world.dispose(); }
 }
