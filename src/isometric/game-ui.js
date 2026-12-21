@@ -4,19 +4,18 @@ export function createGameUI({ onStart, onRestart }) {
   root.innerHTML = `
     <section class="match-bar" id="match-bar" hidden aria-label="Match score">
       <div class="player-card" id="human-card"><span class="player-dot" id="human-dot"></span><span class="player-name">YOU<small id="human-hex"></small></span><strong id="human-score">0</strong></div>
-      <div class="turn-status"><small class="round-label" id="round-label">ROUND 1 / 6</small><span id="turn-label">YOUR TURN</span><strong id="timer">10<span>s</span></strong><small id="turn-hint">DRAG &amp; RELEASE</small></div>
+      <div class="turn-status"><small class="round-label" id="round-label">ROUND 1 / 6</small><span id="turn-label">YOUR TURN</span><strong id="timer">10<span>s</span></strong></div>
       <div class="player-card opponent" id="computer-card"><strong id="computer-score">0</strong><span class="player-name">COMPUTER<small id="computer-hex"></small></span><span class="player-dot" id="computer-dot"></span></div>
     </section>
     <div class="gain" id="gain" aria-live="polite"></div>
     <div class="aim-guide" id="aim-guide" hidden aria-hidden="true"></div>
-    <div class="game-overlay" id="setup-overlay"><div class="setup-card"><p class="eyebrow">A LITTLE GAME OF COLOUR</p><h1>Pick your colour<span>.</span></h1><p class="setup-description">Drag to aim and release to throw. Claim cubes and own the arena after six rounds.</p><div class="picker-layout"><div class="wheel-wrap"><canvas id="colour-wheel" width="220" height="220" aria-label="Colour wheel; use the colour input or hex field for keyboard entry"></canvas><span id="wheel-marker"></span></div><div class="picker-controls"><label for="colour-value">YOUR COLOUR</label><div class="hex-control"><input id="colour-native" type="color" value="#55d8ca" aria-label="Choose your colour"><input id="colour-value" value="#55D8CA" spellcheck="false" maxlength="7" aria-label="Colour hex code"></div><label for="colour-brightness">BRIGHTNESS</label><input type="range" min="45" max="100" value="100" id="colour-brightness" aria-label="Colour brightness"><p>Your opponent gets a contrasting colour.</p></div></div><p id="colour-error" class="colour-error" role="alert" hidden>Choose a brighter colour so it’s distinct from the black cubes.</p><button id="start-game" type="button">LET’S PLAY <span>↗</span></button><p class="setup-footnote">6 ROUNDS <span>·</span> 10 SECONDS PER TURN</p></div></div>
+    <div class="game-overlay" id="setup-overlay"><div class="setup-card"><p class="eyebrow">A LITTLE GAME OF COLOUR</p><h1>Pick your colour<span>.</span></h1><p class="setup-description">Drag to aim and release to throw. Claim cubes and own the arena after six rounds.</p><div class="picker-layout"><div class="wheel-wrap"><canvas id="colour-wheel" width="220" height="220" aria-label="Colour wheel; use the hex field for keyboard entry"></canvas><span id="wheel-marker"></span></div><div class="picker-controls"><label for="colour-value">YOUR COLOUR</label><div class="hex-control"><input id="colour-value" value="#55D8CA" spellcheck="false" maxlength="7" aria-label="Colour hex code"></div><label for="colour-brightness">BRIGHTNESS</label><input type="range" min="45" max="100" value="100" id="colour-brightness" aria-label="Colour brightness"><p>Your opponent gets a contrasting colour.</p></div></div><p id="colour-error" class="colour-error" role="alert" hidden>Choose a brighter colour so it’s distinct from the black cubes.</p><button id="start-game" type="button">LET’S PLAY <span>↗</span></button><p class="setup-footnote">6 ROUNDS <span>·</span> 10 SECONDS PER TURN</p></div></div>
     <div class="game-overlay" id="result-overlay" hidden><div class="setup-card result-card"><p class="eyebrow">MATCH COMPLETE</p><h1 id="result-title"></h1><p class="setup-description" id="result-detail"></p><button type="button" id="play-again">PLAY AGAIN <span>↗</span></button></div></div>`;
   document.body.append(root);
   const get = id => root.querySelector(`#${id}`);
   const wheel = get('colour-wheel');
   const ctx = wheel.getContext('2d');
   const marker = get('wheel-marker');
-  const native = get('colour-native');
   const hex = get('colour-value');
   const brightness = get('colour-brightness');
   let selected;
@@ -29,11 +28,15 @@ export function createGameUI({ onStart, onRestart }) {
   function paintWheel() {
     const image = ctx.createImageData(220, 220);
     for (let y = 0; y < 220; y++) for (let x = 0; x < 220; x++) {
-      const dx = x + .5 - 110, dy = y + .5 - 110, radius = Math.hypot(dx, dy) / 108;
-      if (radius > 1) continue;
+      const dx = x + .5 - 110, dy = y + .5 - 110;
+      const distance = Math.hypot(dx, dy);
+      // Blend pixels crossing the circle boundary instead of cutting them off.
+      const coverage = Math.max(0, Math.min(1, 108.5 - distance));
+      if (!coverage) continue;
+      const radius = Math.min(1, distance / 108);
       const angle = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
       const rgb = hsv(angle, radius, brightness.value / 100), i = (y * 220 + x) * 4;
-      image.data[i] = rgb[0]; image.data[i + 1] = rgb[1]; image.data[i + 2] = rgb[2]; image.data[i + 3] = 255;
+      image.data[i] = rgb[0]; image.data[i + 1] = rgb[1]; image.data[i + 2] = rgb[2]; image.data[i + 3] = Math.round(coverage * 255);
     }
     ctx.putImageData(image, 0, 0);
   }
@@ -47,7 +50,6 @@ export function createGameUI({ onStart, onRestart }) {
     updateColour();
   }
   function updateColour() {
-    native.value = selected;
     hex.value = selected.toUpperCase();
     root.style.setProperty('--your-colour', selected);
     const channels = [1, 3, 5].map(i => parseInt(selected.slice(i, i + 2), 16) / 255)
@@ -71,7 +73,6 @@ export function createGameUI({ onStart, onRestart }) {
   }
   wheel.addEventListener('pointerdown', event => { wheel.setPointerCapture(event.pointerId); chooseFromWheel(event); });
   wheel.addEventListener('pointermove', event => { if (wheel.hasPointerCapture(event.pointerId)) chooseFromWheel(event); });
-  native.addEventListener('input', () => fromHex(native.value));
   hex.addEventListener('change', () => { if (!fromHex(hex.value)) updateColour(); });
   brightness.addEventListener('input', () => { paintWheel(); selected = '#' + hsv(hue, saturation, brightness.value / 100).map(n => n.toString(16).padStart(2, '0')).join(''); updateColour(); });
   get('start-game').addEventListener('click', () => {
@@ -112,7 +113,6 @@ export function createGameUI({ onStart, onRestart }) {
       get('computer-score').textContent = scores.computer;
       get('turn-label').textContent = phase === 'preparing' ? 'GET READY' : phase === 'settling' ? 'CUBES SETTLING' : player === 'human' ? 'YOUR TURN' : 'COMPUTER TURN';
       get('timer').innerHTML = phase === 'turn' ? `${Math.ceil(remaining)}<span>s</span>` : '—';
-      get('turn-hint').textContent = phase === 'turn' ? player === 'human' ? 'DRAG & RELEASE' : 'CHOOSING A SHOT' : 'PLEASE WAIT';
       const gain = get('gain');
       gain.textContent = count > 0 ? `+${count}` : '';
       gain.style.color = player === 'computer' ? 'var(--computer-colour)' : 'var(--your-colour)';
