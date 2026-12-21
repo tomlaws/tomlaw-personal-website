@@ -3,7 +3,7 @@ import { attribute, bumpMap, float, normalView, positionWorld, smoothstep, textu
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { contactShadows, studioEnvironment } from './studio-lighting.js';
 import { createFallingCubes, CUBE_SIZE, CUBE_RADIUS, PLATFORM_SIZE, PLATFORM_RADIUS, CLIFF_DEPTH } from './physics.js';
-import { CAMERA_TARGET_Y, cameraDistance, launcherPosition, opponentLauncherPosition, recordDragMotion, throwFromDrag } from './throw-gesture.js';
+import { CAMERA_TARGET_Y, cameraDistance, launcherDragOffset, launcherPosition, opponentLauncherPosition, recordDragMotion, throwFromDrag } from './throw-gesture.js';
 import { createGameUI } from './game-ui.js';
 import { createMatch } from './match.js';
 import './style.css';
@@ -245,17 +245,21 @@ const neutralColumn = new THREE.Color('#737373');
 const targetColumn = neutralColumn.clone();
 let sceneDisposed = false;
 let viewTop = 6.9;
+let cameraTargetY = CAMERA_TARGET_Y;
+let touchAiming = false;
 
 // Keep the composition fully visible at narrow and wide aspect ratios.
 function fitViewport(activeRenderer) {
   const width = Math.max(1, canvas.clientWidth);
   const height = Math.max(1, canvas.clientHeight);
   const aspect = width / height;
+  cameraTargetY = CAMERA_TARGET_Y + (width <= 600 ? 1.5 : 0);
+  touchAiming = width <= 600 || window.matchMedia('(pointer: coarse)').matches;
   viewTop = Math.max(13.8, 15.5 / aspect) / 2;
   columnFadeStart.value = -viewTop * .35;
   columnFadeEnd.value = -viewTop * 1.05;
   const distance = cameraDistance(viewTop);
-  const target = new THREE.Vector3(0, CAMERA_TARGET_Y, 0);
+  const target = new THREE.Vector3(0, cameraTargetY, 0);
   camera.left = -viewTop * aspect;
   camera.right = viewTop * aspect;
   camera.top = viewTop;
@@ -269,7 +273,7 @@ function fitViewport(activeRenderer) {
   camera.updateMatrixWorld(true);
   gesture = undefined;
   launcher.position.copy(match?.state.player === 'computer' && match.state.phase === 'turn'
-    ? opponentLauncherPosition(viewTop) : launcherPosition(viewTop));
+    ? opponentLauncherPosition(viewTop, cameraTargetY) : launcherPosition(viewTop, cameraTargetY));
   canvas.style.cursor = 'default';
   activeRenderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2, Math.sqrt(3_000_000 / (width * height))));
   activeRenderer.setSize(width, height, false);
@@ -315,7 +319,7 @@ function animate(timestamp) {
   if (!renderer || disposed || document.hidden) return;
   const delta = previousTime === undefined ? 0 : (timestamp - previousTime) / 1000;
   previousTime = timestamp;
-  if (simulation.active && simulation.advance(delta, viewTop)) needsRender = true;
+  if (simulation.active && simulation.advance(delta, viewTop, touchAiming ? 1.2 : 1)) needsRender = true;
   const columnTransitioning = Math.abs(platformMaterial.color.r - targetColumn.r) + Math.abs(platformMaterial.color.g - targetColumn.g)
       + Math.abs(platformMaterial.color.b - targetColumn.b) > .001;
   if (columnTransitioning) {
@@ -323,7 +327,7 @@ function animate(timestamp) {
     needsRender = true;
   }
   if (match?.state.phase === 'turn' && match.state.player === 'computer') {
-    const base = opponentLauncherPosition(viewTop);
+    const base = opponentLauncherPosition(viewTop, cameraTargetY);
     const elapsed = 10000 - (match.state.deadline - timestamp);
     const windup = THREE.MathUtils.clamp((elapsed - 450) / 800, 0, 1);
     const reach = windup * windup * .9;
@@ -363,11 +367,8 @@ function beginDrag(event) {
 
 function moveLauncher(event) {
   const scale = launcherUnitsPerPixel();
-  const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
-  const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
-  const offset = right.multiplyScalar((event.clientX - gesture.x) * scale)
-    .addScaledVector(up, (gesture.y - event.clientY) * scale);
-  launcher.position.copy(launcherPosition(viewTop)).add(offset);
+  const offset = launcherDragOffset(event.clientX - gesture.x, event.clientY - gesture.y, scale, touchAiming);
+  launcher.position.copy(launcherPosition(viewTop, cameraTargetY)).add(offset);
 }
 
 function moveDrag(event) {
@@ -458,7 +459,7 @@ function startMatch(humanColour) {
         lastMatchView = view;
         needsRender = true;
         if (state.phase === 'turn') launcher.position.copy(state.player === 'computer'
-          ? opponentLauncherPosition(viewTop) : launcherPosition(viewTop));
+          ? opponentLauncherPosition(viewTop, cameraTargetY) : launcherPosition(viewTop, cameraTargetY));
         if (state.phase !== 'turn' || state.player !== 'human') canvas.style.cursor = 'default';
       }
     },
@@ -473,7 +474,7 @@ function startMatch(humanColour) {
 function cancelDrag(event) {
   if (!gesture || (event?.type === 'pointercancel' && event.pointerId !== gesture.id)) return;
   gesture = undefined;
-  launcher.position.copy(launcherPosition(viewTop));
+  launcher.position.copy(launcherPosition(viewTop, cameraTargetY));
   canvas.style.cursor = 'default';
   needsRender = true;
   draw();

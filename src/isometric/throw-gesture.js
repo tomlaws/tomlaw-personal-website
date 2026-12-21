@@ -42,21 +42,38 @@ export function throwFromDrag(start, end, viewportHeight, unitsPerPixel = 14 / M
   const scale = Math.min(RELEASE_SENSITIVITY, MAX_RELEASE_SPEED / Math.max(speed, .001));
   return { x: velocity.x * scale, y: velocity.y * scale, z: velocity.z * scale };
 }
+
+// Map screen movement into the camera plane. On touch-sized views, also
+// move along the viewing ray so pointing at the pile actually reaches its
+// depth instead of leaving the cube far in front of the arena.
+export function launcherDragOffset(dx, dy, unitsPerPixel, alignDepth = false) {
+  const right = dx * unitsPerPixel / Math.sqrt(2);
+  const up = -dy * unitsPerPixel / Math.sqrt(6);
+  const offset = { x: right - up, y: 2 * up, z: -right - up };
+  if (alignDepth) {
+    const height = Math.max(-.35, Math.min(3, -dy * unitsPerPixel * .14));
+    const depth = height - offset.y;
+    offset.x += depth;
+    offset.y = height;
+    offset.z += depth;
+  }
+  return offset;
+}
 // Intersect the bottom-centre viewing ray with the horizontal launcher plane.
 // The cube occupies the same screen position as the viewport changes.
-export function launcherPosition(viewTop) {
+export function launcherPosition(viewTop, targetY = CAMERA_TARGET_Y) {
   const y = .8;
-  const offsetY = y - CAMERA_TARGET_Y;
+  const offsetY = y - targetY;
   const xz = offsetY + (viewTop - LAUNCHER_MARGIN) / Math.sqrt(2 / 3);
   return { x: xz, y, z: xz };
 }
 
 // Place the opponent above and behind the arena, opposite the player's cube.
-export function opponentLauncherPosition(viewTop) {
+export function opponentLauncherPosition(viewTop, targetY = CAMERA_TARGET_Y) {
   const y = Math.min(7.5, viewTop * .55 + 1.5);
   // Keep the launcher below the scoreboard while giving its shot a long path.
   const screenHeight = viewTop * .6;
-  const xz = y - CAMERA_TARGET_Y - screenHeight / Math.sqrt(2 / 3);
+  const xz = y - targetY - screenHeight / Math.sqrt(2 / 3);
   // Offset across the screen as well as away from the arena. Its trajectory
   // then travels diagonally across the view instead of reading as a drop.
   const side = 2.8 / Math.sqrt(2);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createFallingCubes, CUBE_COUNT } from '../src/isometric/physics.js';
-import { CAMERA_TARGET_Y, LAUNCHER_MARGIN, launcherPosition, opponentLauncherPosition, recordDragMotion, throwFromDrag } from '../src/isometric/throw-gesture.js';
+import { CAMERA_TARGET_Y, LAUNCHER_MARGIN, launcherDragOffset, launcherPosition, opponentLauncherPosition, recordDragMotion, throwFromDrag } from '../src/isometric/throw-gesture.js';
 
 const start = { x: 100, y: 100, time: 0 };
 assert.equal(throwFromDrag(start, { x: 103, y: 102, time: 100 }, 390), null);
@@ -15,6 +15,14 @@ function drag(dx, dy, interval, holdBefore = 0, holdAfter = 0) {
   recordDragMotion(gesture, end);
   return throwFromDrag(gesture, end, 390);
 }
+// A phone drag that visually reaches the arena must also reach its depth.
+const phoneViewTop = 16.8, phoneTargetY = CAMERA_TARGET_Y + 1.5;
+const phoneStart = launcherPosition(phoneViewTop, phoneTargetY);
+const phoneOffset = launcherDragOffset(0, -(phoneViewTop - LAUNCHER_MARGIN), 1, true);
+assert.ok(Math.abs(phoneStart.x + phoneOffset.x) < 2 && Math.abs(phoneStart.z + phoneOffset.z) < 2,
+  'Dragging to the arena on a phone moves the cube to the arena depth');
+assert.ok(Math.abs((2 * phoneOffset.y - phoneOffset.x - phoneOffset.z) / Math.sqrt(6) - (phoneViewTop - LAUNCHER_MARGIN)) < 1e-9,
+  'Depth correction preserves the pointer position on screen');
 const right = drag(120, 0, 16);
 const down = drag(0, 120, 16);
 const slow = drag(120, 0, 80);
@@ -138,6 +146,12 @@ try {
     const velocity=shot.linvel();
     assert.ok(Math.abs(velocity.x-impulse.x)<.2 && Math.abs(velocity.z-impulse.z)<.2, `${name} release preserves horizontal direction and speed`);
   }
+  const slowFrameBody = simulation.bodies[0];
+  slowFrameBody.setTranslation({ x: 0, y: 20, z: 0 }, true);
+  slowFrameBody.setLinvel({ x: 0, y: 0, z: 0 }, true);
+  slowFrameBody.setAngvel({ x: 0, y: 0, z: 0 }, true);
+  simulation.advance(.1, 7);
+  assert.ok(20 - slowFrameBody.translation().y > .07, 'A 100ms frame advances physics without slow-motion truncation');
 } finally {
   simulation.dispose();
 }

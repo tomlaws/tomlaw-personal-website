@@ -236,9 +236,11 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
     get active() {
       return !disposed && (queued.length > 0 || initialLaunched < CUBE_COUNT || bodies.some(body => !body.isSleeping() || body.userData.progress < 1));
     },
-    advance(delta, viewTop) {
+    advance(delta, viewTop, timeScale = 1) {
       if (disposed) return false;
-      accumulator += Math.min(Math.max(delta, 0) * SIMULATION_SPEED, .067);
+      // Allow up to nine fixed steps after a slow frame, so low frame rates do
+      // not make throws crawl in slow motion while still bounding catch-up work.
+      accumulator += Math.min(Math.max(delta, 0) * SIMULATION_SPEED * timeScale, .15);
       let changed = false;
       while (accumulator >= STEP) {
         accumulator -= STEP;
