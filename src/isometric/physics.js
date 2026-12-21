@@ -49,13 +49,14 @@ export async function createFallingCubes(random = Math.random) {
   const queued = [];
   let colourGeneration = 0;
   let readyColour = randomColour(random);
+  let readyNumber = 1 + Math.floor(random() * 6);
   const firstSide = Math.floor(random() * 4);
   let elapsed = 0;
   let accumulator = 0;
   let nextDrop = .18;
   let disposed = false;
 
-  function createBody(position, velocity, damping, targetColour, generation, rotation) {
+  function createBody(position, velocity, damping, targetColour, generation, rotation, number = 0) {
     const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(position.x, position.y, position.z)
       .setLinvel(velocity.x, velocity.y, velocity.z)
@@ -73,6 +74,8 @@ export async function createFallingCubes(random = Math.random) {
       fromColour: targetColour.clone(),
       targetColour,
       generation,
+      number,
+      wave: number ? { remaining: number } : null,
       progress: 1,
       contacts: new Set(),
       colliderHandle: collider.handle,
@@ -112,7 +115,7 @@ export async function createFallingCubes(random = Math.random) {
   }
 
   function launchThrow(request) {
-    const { origin, impulse, colour, rotation } = request;
+    const { origin, impulse, colour, rotation, number } = request;
     const target = throwTarget(impulse, origin, PLATFORM_SIZE);
     const dx = target.x - origin.x;
     const dz = target.z - origin.z;
@@ -123,7 +126,7 @@ export async function createFallingCubes(random = Math.random) {
     const travel = -Math.expm1(-damping * duration) / damping;
     const vy = (.65 - origin.y + GRAVITY / damping * (duration - travel)) / travel;
     createBody(origin, { x: dx / travel, y: vy, z: dz / travel }, damping,
-      colour, ++colourGeneration, rotation);
+      colour, ++colourGeneration, rotation, number);
   }
 
   function updateContacts() {
@@ -154,13 +157,16 @@ export async function createFallingCubes(random = Math.random) {
       let source;
       for (const neighbour of state.contacts) {
         const donor = neighbour.userData;
-        if (donor.generation > (source?.generation ?? state.generation) && donor.progress >= .5) source = donor;
+        if (donor.wave?.remaining > 0 && donor.generation > (source?.generation ?? state.generation) && donor.progress >= .5) source = donor;
       }
       if (!source) continue;
       // Newer throws can start fresh waves without competing colours flickering back and forth.
       state.fromColour.copy(state.colour);
       state.targetColour = source.targetColour;
       state.generation = source.generation;
+      // Each throw shares one finite budget across every cube in its colour wave.
+      state.wave = source.wave;
+      state.wave.remaining--;
       state.progress = 0;
     }
   }
@@ -178,6 +184,7 @@ export async function createFallingCubes(random = Math.random) {
   return {
     bodies,
     get readyColour() { return readyColour; },
+    get readyNumber() { return readyNumber; },
     addBlock(impulse, origin, rotation = { x: 0, y: 0, z: 0, w: 1 }) {
       if (disposed || !impulse || !origin) return false;
       if (![impulse.x, impulse.z, origin.x, origin.y, origin.z].every(Number.isFinite)) return false;
@@ -185,8 +192,9 @@ export async function createFallingCubes(random = Math.random) {
       if (speed === 0) return false;
       const scale = Math.min(1, 8 / speed);
       queued.push({ impulse: { x: impulse.x * scale, z: impulse.z * scale },
-        origin: { ...origin }, rotation: { ...rotation }, colour: readyColour });
+        origin: { ...origin }, rotation: { ...rotation }, colour: readyColour, number: readyNumber });
       readyColour = randomColour(random);
+      readyNumber = 1 + Math.floor(random() * 6);
       return true;
     },
     get active() {

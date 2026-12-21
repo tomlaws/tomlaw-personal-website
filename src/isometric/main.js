@@ -1,12 +1,36 @@
 import * as THREE from 'three/webgpu';
+import { attribute, texture, uniform, uv, vec2 } from 'three/tsl';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { contactShadows, studioEnvironment } from './studio-lighting.js';
 import { createFallingCubes, CUBE_SIZE, CUBE_RADIUS, PLATFORM_SIZE, CLIFF_DEPTH } from './physics.js';
-import { CAMERA_FOV, CAMERA_TARGET_Y, cameraDistance, chargeProgress, launcherPosition, throwFromDrag } from './throw-gesture.js';
+import { CAMERA_FOV, CAMERA_TARGET_Y, cameraDistance, launcherPosition, recordDragMotion, throwFromDrag } from './throw-gesture.js';
 import './style.css';
 
 let canvas = document.getElementById('isometric');
 const simulation = await createFallingCubes();
+
+// One small atlas covers all six numerals and a blank tile for the initial pile.
+function createNumberAtlas() {
+  const tileSize = 128;
+  const image = document.createElement('canvas');
+  image.width = tileSize * 8;
+  image.height = tileSize;
+  const context = image.getContext('2d');
+  context.fillStyle = '#ffffff';
+  context.fillRect(0, 0, image.width, image.height);
+  context.font = '700 92px Arial, sans-serif';
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  context.fillStyle = '#181818';
+  for (let number = 1; number <= 6; number++) {
+    context.fillText(String(number), (number + .5) * tileSize, tileSize * .52);
+  }
+  const atlas = new THREE.CanvasTexture(image);
+  atlas.colorSpace = THREE.SRGBColorSpace;
+  atlas.anisotropy = 4;
+  return atlas;
+}
+
 function createScene() {
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog('#d8d8d8', 36, 90);
@@ -50,28 +74,35 @@ function createScene() {
   scene.add(floor);
 
   const geometry = new RoundedBoxGeometry(CUBE_SIZE, CUBE_SIZE, CUBE_SIZE, 5, CUBE_RADIUS);
-  const material = new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: .93, metalness: 0, specularIntensity: .08 });
-  const launcher = new THREE.Mesh(geometry, material.clone());
-  launcher.material.color.copy(simulation.readyColour);
+  const atlas = createNumberAtlas();
+  const material = new THREE.MeshPhysicalNodeMaterial({ map: atlas, roughness: .93, metalness: 0, specularIntensity: .08 });
+  const faceUV = uv();
+  material.colorNode = texture(atlas, vec2(faceUV.x.add(attribute('cubeNumber', 'float')).div(8), faceUV.y)).rgb;
+  const launcherNumber = uniform(simulation.readyNumber);
+  const launcherColour = uniform(simulation.readyColour.clone());
+  const launcherMaterial = material.clone();
+  launcherMaterial.colorNode = texture(atlas, vec2(faceUV.x.add(launcherNumber).div(8), faceUV.y)).rgb.mul(launcherColour);
+  const launcher = new THREE.Mesh(geometry, launcherMaterial);
   scene.add(launcher);
-  const chargeSegments = 64;
-  const chargeRing = new THREE.Mesh(new THREE.RingGeometry(.98, 1.025, chargeSegments),
-    new THREE.MeshBasicMaterial({ transparent: true, opacity: .75, depthWrite: false, toneMapped: false, fog: false }));
-  chargeRing.visible = false;
-  scene.add(chargeRing);
   const transform = new THREE.Object3D();
   const colour = new THREE.Color();
   let capacity = Math.max(64, simulation.bodies.length);
   let cubes;
+  let numbers;
   let contacts;
 
   function allocateBatches() {
     if (cubes) {
       scene.remove(cubes, contacts.mesh);
       cubes.dispose();
+      cubes.geometry.dispose();
       contacts.dispose();
     }
-    cubes = new THREE.InstancedMesh(geometry, material, capacity);
+    const cubeGeometry = geometry.clone();
+    numbers = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1);
+    numbers.setUsage(THREE.DynamicDrawUsage);
+    cubeGeometry.setAttribute('cubeNumber', numbers);
+    cubes = new THREE.InstancedMesh(cubeGeometry, material, capacity);
     cubes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     cubes.setColorAt(0, colour.set('#303030'));
     cubes.instanceColor.setUsage(THREE.DynamicDrawUsage);
@@ -85,7 +116,7 @@ function createScene() {
   }
   allocateBatches();
 
-  function sync(charge = 0) {
+  function sync() {
     if (simulation.bodies.length > capacity) {
       capacity = Math.max(capacity * 2, simulation.bodies.length);
       allocateBatches();
@@ -98,19 +129,15 @@ function createScene() {
       transform.updateMatrix();
       cubes.setMatrixAt(index, transform.matrix);
       cubes.setColorAt(index, body.userData.colour);
+      numbers.setX(index, body.userData.number);
       return position;
     });
     cubes.instanceMatrix.needsUpdate = true;
     cubes.instanceColor.needsUpdate = true;
+    numbers.needsUpdate = true;
     contacts.update(positions);
-    launcher.material.color.copy(simulation.readyColour);
-    chargeRing.visible = charge > 0;
-    if (chargeRing.visible) {
-      chargeRing.position.copy(launcher.position);
-      chargeRing.quaternion.copy(camera.quaternion);
-      chargeRing.material.color.copy(simulation.readyColour);
-      chargeRing.geometry.setDrawRange(0, Math.ceil(charge * chargeSegments) * 6);
-    }
+    launcherNumber.value = simulation.readyNumber;
+    launcherColour.value.copy(simulation.readyColour);
   }
   return { scene, camera, key, sync, launcher };
 }
@@ -156,7 +183,7 @@ function draw() {
     if (needsResize) fitViewport(active);
     needsResize = false;
     needsRender = false;
-    sync(gesture?.charge);
+    sync();
     active.render(scene, camera);
     if (active.backend.isWebGPUBackend) {
       // Only one frame may remain in flight, even under GPU load.
@@ -183,15 +210,8 @@ function animate(timestamp) {
   const delta = previousTime === undefined ? 0 : (timestamp - previousTime) / 1000;
   previousTime = timestamp;
   if (simulation.active && simulation.advance(delta, viewTop)) needsRender = true;
-  if (gesture) {
-    const progress = chargeProgress(timestamp - gesture.time);
-    if (progress !== gesture.charge) {
-      gesture.charge = progress;
-      needsRender = true;
-    }
-  }
   if (needsRender) draw();
-  if (!simulation.active && (!gesture || gesture.charge >= 1)) {
+  if (!simulation.active) {
     renderer.setAnimationLoop(null);
     previousTime = undefined;
   }
@@ -214,12 +234,8 @@ function overLauncher(event) {
 
 function beginDrag(event) {
   if (!renderer || disposed || gesture || event.button !== 0 || event.isPrimary === false || !overLauncher(event)) return;
-  gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp, charge: 0 };
+  gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp };
   canvas.style.cursor = 'grabbing';
-  if (!simulation.active) {
-    previousTime = undefined;
-    renderer.setAnimationLoop(animate);
-  }
   try { canvas.setPointerCapture(event.pointerId); } catch { /* Capture may be unavailable. */ }
 }
 
@@ -236,6 +252,7 @@ function moveDrag(event) {
   if (!renderer || disposed) return;
   if (gesture) {
     if (event.pointerId !== gesture.id) return;
+    if (!recordDragMotion(gesture, { x: event.clientX, y: event.clientY, time: event.timeStamp })) return;
     moveLauncher(event);
     needsRender = true;
     draw();
@@ -246,8 +263,9 @@ function moveDrag(event) {
 
 function endDrag(event) {
   if (disposed || !gesture || event.pointerId !== gesture.id) return;
-  const impulse = event.button === 0 && event.isPrimary !== false && throwFromDrag(gesture,
-    { x: event.clientX, y: event.clientY, time: event.timeStamp }, canvas.clientHeight);
+  const end = { x: event.clientX, y: event.clientY, time: event.timeStamp };
+  recordDragMotion(gesture, end);
+  const impulse = event.button === 0 && event.isPrimary !== false && throwFromDrag(gesture, end, canvas.clientHeight);
   const wasActive = simulation.active;
   if (impulse) {
     moveLauncher(event);

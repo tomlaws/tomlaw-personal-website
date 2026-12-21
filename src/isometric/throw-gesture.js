@@ -1,13 +1,24 @@
 export const CAMERA_FOV = 26;
 export const CAMERA_TARGET_Y = .9;
-const CHARGE_MS = 1500;
+const MOTION_WINDOW_MS = 120;
 
 export function cameraDistance(viewTop) {
   return viewTop / Math.tan(CAMERA_FOV * Math.PI / 360);
 }
 
-export function chargeProgress(heldMs) {
-  return Math.min(1, Math.max(0, heldMs / CHARGE_MS));
+// Sample recent moving segments, excluding time spent holding the cube still.
+export function recordDragMotion(drag, point) {
+  const previous = drag.lastPoint ?? drag;
+  const distance = Math.hypot(point.x - previous.x, point.y - previous.y);
+  if (distance < 1) return false;
+  const elapsed = point.time - previous.time;
+  if (!drag.lastPoint || elapsed > MOTION_WINDOW_MS) drag.motion = [];
+  const samples = drag.motion;
+  const duration = samples.length ? Math.max(8, elapsed) : 1000 / 60;
+  samples.push({ distance, duration, time: point.time });
+  while (samples.length > 1 && point.time - samples[0].time > MOTION_WINDOW_MS) samples.shift();
+  drag.lastPoint = point;
+  return true;
 }
 
 // In the fixed isometric view, screen-right points along +X/-Z and
@@ -17,9 +28,13 @@ export function throwFromDrag(start, end, viewportHeight) {
   const dy = end.y - start.y;
   const distance = Math.hypot(dx, dy);
   if (distance < 12) return null;
-  const fraction = distance / Math.max(1, viewportHeight);
-  const charge = chargeProgress(end.time - start.time);
-  const strength = Math.min(8, 2.4 + 6 * fraction + 3.6 * charge);
+  const height = Math.max(1, viewportHeight);
+  const fraction = distance / height;
+  const samples = start.motion ?? [];
+  const travelled = samples.reduce((sum, sample) => sum + sample.distance, 0);
+  const duration = samples.reduce((sum, sample) => sum + sample.duration, 0);
+  const speed = travelled * 1000 / (Math.max(1000 / 60, duration) * height);
+  const strength = Math.min(8, 2.4 + 4.5 * fraction + 1.25 * speed);
   const vertical = dy * Math.sqrt(3);
   const length = Math.hypot(dx, vertical) * Math.sqrt(2);
   return { x: strength * (dx + vertical) / length, z: strength * (-dx + vertical) / length };
