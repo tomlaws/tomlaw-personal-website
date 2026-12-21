@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createFallingCubes, CUBE_COUNT } from '../src/isometric/physics.js';
-import { CAMERA_TARGET_Y, LAUNCHER_MARGIN, launcherDragOffset, launcherPosition, opponentLauncherPosition, recordDragMotion, throwFromDrag } from '../src/isometric/throw-gesture.js';
+import { CAMERA_TARGET_Y, LAUNCHER_MARGIN, aimedThrow, launcherDragOffset, launcherPosition, opponentLauncherPosition, opponentThrowVelocity, recordDragMotion, throwFromDrag } from '../src/isometric/throw-gesture.js';
 
 const start = { x: 100, y: 100, time: 0 };
 assert.equal(throwFromDrag(start, { x: 103, y: 102, time: 100 }, 390), null);
@@ -23,6 +23,15 @@ assert.ok(Math.abs(phoneStart.x + phoneOffset.x) < 2 && Math.abs(phoneStart.z + 
   'Dragging to the arena on a phone moves the cube to the arena depth');
 assert.ok(Math.abs((2 * phoneOffset.y - phoneOffset.x - phoneOffset.z) / Math.sqrt(6) - (phoneViewTop - LAUNCHER_MARGIN)) < 1e-9,
   'Depth correction preserves the pointer position on screen');
+const zoomedViewTop = 12.4, phoneOrigin = launcherPosition(zoomedViewTop, phoneTargetY);
+const unitsPerPixel = 2 * zoomedViewTop / 844;
+const aimStart = { x: 195, y: 770, time: 0 };
+const aimEnd = { x: 195, y: 770 - (zoomedViewTop - LAUNCHER_MARGIN) / unitsPerPixel, time: 500 };
+recordDragMotion(aimStart, aimEnd);
+const aimed = aimedThrow(aimStart, aimEnd, phoneOrigin, 844, unitsPerPixel);
+assert.ok(aimed && aimed.x < 0 && aimed.z < 0 && aimed.y > 0, 'Aiming at the arena launches toward it from the near side');
+assert.ok(Math.hypot(aimed.x, aimed.y, aimed.z) <= 18, 'A centred phone shot can reach its target within the physics speed limit');
+assert.equal(aimedThrow({x:0,y:0}, {x:2,y:1}, phoneOrigin, 844, unitsPerPixel), null, 'A tap does not throw');
 const right = drag(120, 0, 16);
 const down = drag(0, 120, 16);
 const slow = drag(120, 0, 80);
@@ -48,8 +57,9 @@ for (const viewTop of [6.9, 16.8]) {
   const opponent = opponentLauncherPosition(viewTop);
   const opponentScreenY = (2 * (opponent.y - CAMERA_TARGET_Y) - opponent.x - opponent.z) / Math.sqrt(6) / viewTop;
   const opponentScreenX = (opponent.x - opponent.z) / Math.sqrt(2);
-  assert.ok(projectedY < 0 && opponentScreenY > 0 && opponentScreenY < .71, 'Players launch from opposite, visible sides of the arena');
-  assert.ok(opponentScreenX < -2, 'The opponent aims diagonally across the arena');
+  assert.equal(opponent.y, position.y, 'Both players launch from the same height');
+  assert.ok(projectedY < 0 && Math.abs(opponentScreenY + projectedY) < 1e-9 && Math.abs(opponentScreenX) < 1e-9,
+    'The opponent mirrors the player at the top centre');
 }
 
 let seed = 3;
@@ -155,6 +165,36 @@ try {
   slowFrameBody.setAngvel({ x: 0, y: 0, z: 0 }, true);
   simulation.advance(.1, 7);
   assert.ok(20 - slowFrameBody.translation().y > .07, 'A 100ms frame advances physics without slow-motion truncation');
+
+  for (const body of simulation.bodies) body.setTranslation({ x: 0, y: -100, z: 0 }, true);
+  simulation.advance(1 / 30, zoomedViewTop);
+  assert.equal(simulation.addBlock(aimed, phoneOrigin), true);
+  let launchedFromSide = false, reachedArena = false;
+  for (let i = 0; i < 240; i++) {
+    simulation.advance(1 / 60, zoomedViewTop);
+    const shot = simulation.bodies[0];
+    if (!shot) continue;
+    const p = shot.translation();
+    if (!launchedFromSide) launchedFromSide = Math.hypot(p.x - phoneOrigin.x, p.z - phoneOrigin.z) < 2;
+    if (Math.abs(p.x) < 3.8 && Math.abs(p.z) < 3.8 && p.y > 0) reachedArena = true;
+  }
+  assert.ok(launchedFromSide && reachedArena, 'A phone shot flies from the launcher to the arena');
+
+  for (const body of simulation.bodies) body.setTranslation({ x: 0, y: -100, z: 0 }, true);
+  simulation.advance(1 / 30, zoomedViewTop);
+  const opponentOrigin = opponentLauncherPosition(zoomedViewTop, phoneTargetY);
+  const opponentShot = opponentThrowVelocity(opponentOrigin, { x: 0, y: 1.5, z: 0 });
+  assert.ok(opponentShot.x > 0 && opponentShot.z > 0, 'The opponent shot travels from the far side toward the arena');
+  assert.ok((2 * opponentShot.y - opponentShot.x - opponentShot.z) / Math.sqrt(6) > 1,
+    'The opponent projectile rises visibly before falling toward the arena');
+  assert.equal(simulation.addBlock(opponentShot, opponentOrigin), true);
+  let opponentCrossedArena = false;
+  for (let i = 0; i < 240; i++) {
+    simulation.advance(1 / 60, zoomedViewTop);
+    const p = simulation.bodies[0]?.translation();
+    if (p && Math.abs(p.x) < 3.8 && Math.abs(p.z) < 3.8 && p.y > 0) opponentCrossedArena = true;
+  }
+  assert.ok(opponentCrossedArena, 'The opponent projectile reaches the arena from the far side');
 } finally {
   simulation.dispose();
 }

@@ -9,7 +9,8 @@ export function createGameUI({ onStart, onRestart }) {
       <div class="player-card opponent" id="computer-card"><strong id="computer-score">0</strong><span class="player-name">COMPUTER<small id="computer-hex"></small></span><span class="player-dot" id="computer-dot"></span></div>
     </section>
     <div class="gain" id="gain" aria-live="polite"></div>
-    <div class="game-overlay" id="setup-overlay"><div class="setup-card"><p class="eyebrow">A LITTLE GAME OF COLOUR</p><h1>Pick your colour<span>.</span></h1><p class="setup-description">Claim cubes, steal your opponent’s, and own the arena after six rounds.</p><div class="picker-layout"><div class="wheel-wrap"><canvas id="colour-wheel" width="220" height="220" aria-label="Colour wheel; use the colour input or hex field for keyboard entry"></canvas><span id="wheel-marker"></span></div><div class="picker-controls"><label for="colour-value">YOUR COLOUR</label><div class="hex-control"><input id="colour-native" type="color" value="#55d8ca" aria-label="Choose your colour"><input id="colour-value" value="#55D8CA" spellcheck="false" maxlength="7" aria-label="Colour hex code"></div><label for="colour-brightness">BRIGHTNESS</label><input type="range" min="45" max="100" value="100" id="colour-brightness" aria-label="Colour brightness"><p>Your opponent gets a contrasting colour.</p></div></div><p id="colour-error" class="colour-error" role="alert" hidden>Choose a brighter colour so it’s distinct from the black cubes.</p><button id="start-game" type="button">LET’S PLAY <span>↗</span></button><p class="setup-footnote">6 ROUNDS <span>·</span> 10 SECONDS PER TURN</p></div></div>
+    <div class="aim-guide" id="aim-guide" hidden aria-hidden="true"></div>
+    <div class="game-overlay" id="setup-overlay"><div class="setup-card"><p class="eyebrow">A LITTLE GAME OF COLOUR</p><h1>Pick your colour<span>.</span></h1><p class="setup-description">Drag to aim and release to throw. Claim cubes and own the arena after six rounds.</p><div class="picker-layout"><div class="wheel-wrap"><canvas id="colour-wheel" width="220" height="220" aria-label="Colour wheel; use the colour input or hex field for keyboard entry"></canvas><span id="wheel-marker"></span></div><div class="picker-controls"><label for="colour-value">YOUR COLOUR</label><div class="hex-control"><input id="colour-native" type="color" value="#55d8ca" aria-label="Choose your colour"><input id="colour-value" value="#55D8CA" spellcheck="false" maxlength="7" aria-label="Colour hex code"></div><label for="colour-brightness">BRIGHTNESS</label><input type="range" min="45" max="100" value="100" id="colour-brightness" aria-label="Colour brightness"><p>Your opponent gets a contrasting colour.</p></div></div><p id="colour-error" class="colour-error" role="alert" hidden>Choose a brighter colour so it’s distinct from the black cubes.</p><button id="start-game" type="button">LET’S PLAY <span>↗</span></button><p class="setup-footnote">6 ROUNDS <span>·</span> 10 SECONDS PER TURN</p></div></div>
     <div class="game-overlay" id="result-overlay" hidden><div class="setup-card result-card"><p class="eyebrow">MATCH COMPLETE</p><h1 id="result-title"></h1><p class="setup-description" id="result-detail"></p><button type="button" id="play-again">PLAY AGAIN <span>↗</span></button></div></div>`;
   document.body.append(root);
   const get = id => root.querySelector(`#${id}`);
@@ -84,6 +85,17 @@ export function createGameUI({ onStart, onRestart }) {
   get('play-again').addEventListener('click', onRestart);
   paintWheel(); fromHex(selected);
   return {
+    showAim(x1, y1, x2, y2, colour = 'var(--your-colour)') {
+      const line = get('aim-guide');
+      const dx = x2 - x1, dy = y2 - y1;
+      line.style.setProperty('--aim-colour', colour);
+      line.hidden = Math.hypot(dx, dy) < 12;
+      line.style.left = `${x1}px`;
+      line.style.top = `${y1}px`;
+      line.style.width = `${Math.hypot(dx, dy)}px`;
+      line.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
+    },
+    hideAim() { get('aim-guide').hidden = true; },
     start(human, computer) {
       get('setup-overlay').hidden = true;
       get('match-bar').hidden = false;
@@ -97,6 +109,7 @@ export function createGameUI({ onStart, onRestart }) {
       get('round-label').textContent = phase === 'preparing' ? 'PREPARING ARENA' : `ROUND ${Math.min(round, 6)} / 6`;
       get('human-card').classList.toggle('active', player === 'human' && phase === 'turn');
       get('computer-card').classList.toggle('active', player === 'computer' && phase === 'turn');
+      root.querySelector('.turn-status').classList.toggle('computer-turn', player === 'computer' && phase === 'turn');
       get('human-score').textContent = scores.human;
       get('computer-score').textContent = scores.computer;
       get('turn-label').textContent = phase === 'preparing' ? 'GET READY' : phase === 'settling' ? 'CUBES SETTLING' : player === 'human' ? 'YOUR TURN' : 'COMPUTER TURN';

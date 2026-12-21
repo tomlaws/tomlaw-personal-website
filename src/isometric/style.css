@@ -46,7 +46,7 @@ body::before {
 .brand-accent { color: #7cc9c8; }
 .game-brand small { display: block; margin-top: 4px; color: #7994a1; font: 9px ui-monospace, monospace; letter-spacing: .16em; }
 .round-label { color: #a4bbc3; font: 10px ui-monospace, monospace; letter-spacing: .16em; }
-.match-bar { position: absolute; top: 110px; left: 50%; width: min(700px, calc(100% - 64px)); transform: translateX(-50%); display: grid; grid-template-columns: 1fr 140px 1fr; align-items: center; gap: 22px; }
+.match-bar { position: absolute; z-index: 1; top: 110px; left: 50%; width: min(700px, calc(100% - 64px)); transform: translateX(-50%); display: grid; grid-template-columns: 1fr 140px 1fr; align-items: center; gap: 22px; }
 .player-card { display: flex; align-items: center; gap: 13px; padding: 13px 14px; border: 1px solid rgba(184,216,219,.11); border-radius: 12px; background: rgba(11,24,32,.48); transition: border-color .3s, background .3s; }
 .player-card.active { border-color: var(--your-colour); background: rgba(18,39,46,.78); }
 .player-card.opponent.active { border-color: var(--computer-colour); }
@@ -56,11 +56,14 @@ body::before {
 .player-name { font: 10px ui-monospace, monospace; letter-spacing: .08em; white-space: nowrap; }
 .player-name small { display: block; margin-top: 5px; color: #92aab5; font-size: 9px; letter-spacing: .03em; }
 .opponent .player-name { text-align: right; }
-.turn-status { text-align: center; }
+.turn-status { text-align: center; transition: transform .2s ease; }
+.turn-status.computer-turn { transform: translateY(72px); background: rgba(16,16,16,.88); border-radius: 8px; padding: 6px 0; }
 .turn-status > span, .turn-status small { display: block; font: 9px ui-monospace, monospace; letter-spacing: .12em; color: #a4c0c6; white-space: nowrap; }
 .turn-status strong { display: block; margin: 3px 0; font-size: 29px; line-height: 1; font-weight: 500; font-variant-numeric: tabular-nums; }
 .turn-status strong span { margin-left: 2px; font-size: 12px; color: #91aeb7; }
 .gain { position: absolute; top: 29%; left: 50%; transform: translateX(-50%); font-size: clamp(28px, 5vw, 46px); font-weight: 800; text-shadow: 0 3px 25px currentColor; }
+.aim-guide { position: fixed; height: 2px; transform-origin: left center; opacity: .75; background: repeating-linear-gradient(90deg, var(--aim-colour, var(--your-colour)) 0 5px, transparent 5px 11px); }
+.aim-guide::after { content: ''; position: absolute; right: 0; top: -4px; width: 8px; height: 8px; border-top: 2px solid var(--aim-colour, var(--your-colour)); border-right: 2px solid var(--aim-colour, var(--your-colour)); transform: rotate(45deg); }
 .game-overlay { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; background: rgba(7,14,21,.68); backdrop-filter: blur(8px); pointer-events: auto; }
 .setup-card { box-sizing: border-box; width: min(620px, 100%); max-height: calc(100dvh - 48px); overflow: auto; padding: 36px 40px 28px; border: 1px solid rgba(187,220,219,.16); border-radius: 22px; background: linear-gradient(145deg, rgba(32,54,62,.98), rgba(15,28,38,.98)); box-shadow: 0 24px 80px rgba(0,0,0,.35); }
 .eyebrow { margin: 0 0 12px; color: #8ad8cc; font: 10px ui-monospace, monospace; letter-spacing: .16em; }

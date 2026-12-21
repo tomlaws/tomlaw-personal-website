@@ -3,7 +3,7 @@ import { attribute, bumpMap, float, normalView, positionWorld, smoothstep, textu
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { contactShadows, studioEnvironment } from './studio-lighting.js';
 import { createFallingCubes, CUBE_SIZE, CUBE_RADIUS, PLATFORM_SIZE, PLATFORM_RADIUS, CLIFF_DEPTH } from './physics.js';
-import { CAMERA_TARGET_Y, cameraDistance, launcherDragOffset, launcherPosition, opponentLauncherPosition, recordDragMotion, throwFromDrag } from './throw-gesture.js';
+import { CAMERA_TARGET_Y, aimedThrow, ballisticVelocity, cameraDistance, launcherPosition, opponentLauncherPosition, opponentThrowVelocity, recordDragMotion } from './throw-gesture.js';
 import { createGameUI } from './game-ui.js';
 import { createMatch } from './match.js';
 import './style.css';
@@ -16,6 +16,7 @@ let lastMatchView = '';
 let lastMatchUi = '';
 let lastLeader = null;
 let playerColours = {};
+let computerAim;
 
 // One small atlas covers all six numerals and a blank tile for the initial pile.
 function createNumberAtlas() {
@@ -255,7 +256,10 @@ function fitViewport(activeRenderer) {
   const aspect = width / height;
   cameraTargetY = CAMERA_TARGET_Y + (width <= 600 ? 1.5 : 0);
   touchAiming = width <= 600 || window.matchMedia('(pointer: coarse)').matches;
-  viewTop = Math.max(13.8, 15.5 / aspect) / 2;
+  // Use nearly the full phone width for the playing surface, so cubes stay
+  // legible and easier to target without changing their physical dimensions.
+  const worldWidth = width <= 600 ? PLATFORM_SIZE * Math.SQRT2 / .94 : 15.5;
+  viewTop = Math.max(13.8, worldWidth / aspect) / 2;
   columnFadeStart.value = -viewTop * .35;
   columnFadeEnd.value = -viewTop * 1.05;
   const distance = cameraDistance(viewTop);
@@ -333,6 +337,11 @@ function animate(timestamp) {
     const reach = windup * windup * .9;
     const distance = Math.max(.001, Math.hypot(base.x, base.z));
     launcher.position.set(base.x - base.x / distance * reach, base.y, base.z - base.z / distance * reach);
+    if (computerAim) {
+      const start = screenPosition(launcher.position);
+      const end = screenPosition(computerAim);
+      ui.showAim(start.x, start.y, end.x, end.y, 'var(--computer-colour)');
+    }
     needsRender = true;
   }
   match?.tick(timestamp);
@@ -349,6 +358,13 @@ function launcherUnitsPerPixel() {
   return 2 * viewTop / Math.max(1, canvas.clientHeight);
 }
 
+function screenPosition(position) {
+  const bounds = canvas.getBoundingClientRect();
+  const projected = new THREE.Vector3(position.x, position.y, position.z).project(camera);
+  return { x: bounds.left + (projected.x + 1) * bounds.width / 2,
+    y: bounds.top + (1 - projected.y) * bounds.height / 2 };
+}
+
 function overLauncher(event) {
   const bounds = canvas.getBoundingClientRect();
   const projected = launcher.position.clone().project(camera);
@@ -361,14 +377,12 @@ function overLauncher(event) {
 function beginDrag(event) {
   if (!renderer || disposed || match?.state.phase !== 'turn' || match.state.player !== 'human' || gesture || event.button !== 0 || event.isPrimary === false || !overLauncher(event)) return;
   gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp };
+  const bounds = canvas.getBoundingClientRect();
+  const projected = launcher.position.clone().project(camera);
+  gesture.anchorX = bounds.left + (projected.x + 1) * bounds.width / 2;
+  gesture.anchorY = bounds.top + (1 - projected.y) * bounds.height / 2;
   canvas.style.cursor = 'grabbing';
   try { canvas.setPointerCapture(event.pointerId); } catch { /* Capture may be unavailable. */ }
-}
-
-function moveLauncher(event) {
-  const scale = launcherUnitsPerPixel();
-  const offset = launcherDragOffset(event.clientX - gesture.x, event.clientY - gesture.y, scale, touchAiming);
-  launcher.position.copy(launcherPosition(viewTop, cameraTargetY)).add(offset);
 }
 
 function moveDrag(event) {
@@ -376,9 +390,8 @@ function moveDrag(event) {
   if (gesture) {
     if (event.pointerId !== gesture.id) return;
     if (!recordDragMotion(gesture, { x: event.clientX, y: event.clientY, time: event.timeStamp })) return;
-    moveLauncher(event);
-    needsRender = true;
-    draw();
+    ui.showAim(gesture.anchorX, gesture.anchorY,
+      gesture.anchorX + event.clientX - gesture.x, gesture.anchorY + event.clientY - gesture.y);
   } else if (event.pointerType === 'mouse' && match?.state.phase === 'turn' && match.state.player === 'human') {
     canvas.style.cursor = overLauncher(event) ? 'grab' : 'default';
   }
@@ -388,11 +401,11 @@ function endDrag(event) {
   if (disposed || !gesture || event.pointerId !== gesture.id) return;
   const end = { x: event.clientX, y: event.clientY, time: event.timeStamp };
   recordDragMotion(gesture, end);
-  const impulse = event.button === 0 && event.isPrimary !== false && throwFromDrag(gesture, end, canvas.clientHeight, launcherUnitsPerPixel());
+  const origin = launcherPosition(viewTop, cameraTargetY);
+  const impulse = event.button === 0 && event.isPrimary !== false && aimedThrow(gesture, end, origin, canvas.clientHeight, launcherUnitsPerPixel());
   const wasActive = simulation.active;
   if (impulse && match?.state.phase === 'turn' && match.state.player === 'human') {
-    moveLauncher(event);
-    if (simulation.addBlock(impulse, launcher.position)) match.submit();
+    if (simulation.addBlock(impulse, origin)) match.submit();
   }
   cancelDrag();
   if (!wasActive && simulation.active && renderer && !document.hidden) {
@@ -401,29 +414,31 @@ function endDrag(event) {
   }
 }
 
-function automaticThrow(player) {
-  if (!match || match.state.phase !== 'turn' || match.state.player !== player) return;
-  // A little variation keeps the opponent's aim imperfect.
+function chooseAutomaticTarget(player) {
   const candidates = simulation.bodies.filter(body => {
     const p = body.translation();
     return body.userData.player !== player && p.y >= 0 && Math.abs(p.x) < PLATFORM_SIZE / 2 - .5 && Math.abs(p.z) < PLATFORM_SIZE / 2 - .5;
   });
   const target = candidates.length ? candidates[Math.floor(Math.random() * candidates.length)].translation() : { x: 0, y: .5, z: 0 };
+  return { x: target.x + (Math.random() - .5) * .8,
+    y: target.y + 1, z: target.z + (Math.random() - .5) * .8 };
+}
+
+function automaticThrow(player) {
+  if (!match || match.state.phase !== 'turn' || match.state.player !== player) return;
+  const target = player === 'computer' && computerAim ? computerAim : chooseAutomaticTarget(player);
   let origin, impulse;
   if (player === 'computer') {
     origin = { x: launcher.position.x, y: launcher.position.y, z: launcher.position.z };
-    const duration = 1.35;
-    const travel = (1 - Math.exp(-.2 * duration)) / .2;
-    const aimX = target.x + (Math.random() - .5) * .8;
-    const aimZ = target.z + (Math.random() - .5) * .8;
-    impulse = { x: (aimX - origin.x) / travel, z: (aimZ - origin.z) / travel,
-      y: (target.y + 1 - origin.y + 15 * (duration - travel) / .2) / travel };
+    impulse = opponentThrowVelocity(origin, target);
   } else {
-    origin = { x: target.x + (Math.random() - .5) * 1.1, y: Math.max(3, target.y + 3), z: target.z + (Math.random() - .5) * 1.1 };
-    impulse = { x: 0, y: -1, z: 0 };
+    origin = launcherPosition(viewTop, cameraTargetY);
+    impulse = ballisticVelocity(origin, target, 1.4);
   }
   if (simulation.addBlock(impulse, origin)) {
     match.submit();
+    ui.hideAim();
+    computerAim = undefined;
     cancelDrag();
     needsRender = true;
   }
@@ -458,8 +473,11 @@ function startMatch(humanColour) {
       if (view !== lastMatchView) {
         lastMatchView = view;
         needsRender = true;
-        if (state.phase === 'turn') launcher.position.copy(state.player === 'computer'
-          ? opponentLauncherPosition(viewTop, cameraTargetY) : launcherPosition(viewTop, cameraTargetY));
+        if (state.phase === 'turn') {
+          launcher.position.copy(state.player === 'computer'
+            ? opponentLauncherPosition(viewTop, cameraTargetY) : launcherPosition(viewTop, cameraTargetY));
+          if (state.player === 'computer') computerAim = chooseAutomaticTarget('computer');
+        }
         if (state.phase !== 'turn' || state.player !== 'human') canvas.style.cursor = 'default';
       }
     },
@@ -474,6 +492,7 @@ function startMatch(humanColour) {
 function cancelDrag(event) {
   if (!gesture || (event?.type === 'pointercancel' && event.pointerId !== gesture.id)) return;
   gesture = undefined;
+  ui?.hideAim();
   launcher.position.copy(launcherPosition(viewTop, cameraTargetY));
   canvas.style.cursor = 'default';
   needsRender = true;

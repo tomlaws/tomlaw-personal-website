@@ -59,6 +59,42 @@ export function launcherDragOffset(dx, dy, unitsPerPixel, alignDepth = false) {
   }
   return offset;
 }
+
+// A drag chooses a destination, but the cube always travels there as a
+// projectile from the launcher rather than being carried to the endpoint.
+export function aimedThrow(start, end, origin, viewportHeight, unitsPerPixel) {
+  const dx = end.x - start.x, dy = end.y - start.y;
+  if (Math.hypot(dx, dy) < 12) return null;
+  const offset = launcherDragOffset(dx, dy, unitsPerPixel, true);
+  const target = { x: origin.x + offset.x, y: origin.y + offset.y, z: origin.z + offset.z };
+  const flick = throwFromDrag(start, end, viewportHeight, unitsPerPixel);
+  const speed = flick ? Math.hypot(flick.x, flick.y, flick.z) : 0;
+  const duration = 1.5 - Math.min(.22, speed * .022);
+  return ballisticVelocity(origin, target, duration);
+}
+
+export function ballisticVelocity(origin, target, duration = 1.4) {
+  const damping = .2;
+  const travel = (1 - Math.exp(-damping * duration)) / damping;
+  return { x: (target.x - origin.x) / travel, z: (target.z - origin.z) / travel,
+    y: (target.y - origin.y + 15 * (duration - travel) / damping) / travel };
+}
+
+// Give the opponent a visible upward arc, while keeping the launch within
+// the same speed limit used by the physics simulation.
+export function opponentThrowVelocity(origin, target) {
+  const preferred = ballisticVelocity(origin, target, 1.4);
+  if (Math.hypot(preferred.x, preferred.y, preferred.z) <= 17.5) return preferred;
+  let best;
+  let bestSpeed = Infinity;
+  for (let step = 0; step <= 40; step++) {
+    const velocity = ballisticVelocity(origin, target, .7 + step * .025);
+    const speed = Math.hypot(velocity.x, velocity.y, velocity.z);
+    if (speed < bestSpeed) { best = velocity; bestSpeed = speed; }
+    if (speed <= 17.5) return velocity;
+  }
+  return best;
+}
 // Intersect the bottom-centre viewing ray with the horizontal launcher plane.
 // The cube occupies the same screen position as the viewport changes.
 export function launcherPosition(viewTop, targetY = CAMERA_TARGET_Y) {
@@ -68,14 +104,10 @@ export function launcherPosition(viewTop, targetY = CAMERA_TARGET_Y) {
   return { x: xz, y, z: xz };
 }
 
-// Place the opponent above and behind the arena, opposite the player's cube.
+// Place the opponent at the top centre, opposite the player's launcher.
 export function opponentLauncherPosition(viewTop, targetY = CAMERA_TARGET_Y) {
-  const y = Math.min(7.5, viewTop * .55 + 1.5);
-  // Keep the launcher below the scoreboard while giving its shot a long path.
-  const screenHeight = viewTop * .6;
-  const xz = y - targetY - screenHeight / Math.sqrt(2 / 3);
-  // Offset across the screen as well as away from the arena. Its trajectory
-  // then travels diagonally across the view instead of reading as a drop.
-  const side = 2.8 / Math.sqrt(2);
-  return { x: xz - side, y, z: xz + side };
+  const y = .8;
+  const screenY = viewTop - LAUNCHER_MARGIN;
+  const midpoint = y - targetY - screenY / Math.sqrt(2 / 3);
+  return { x: midpoint, y, z: midpoint };
 }
