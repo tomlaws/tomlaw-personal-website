@@ -40,13 +40,7 @@ body::before {
 
 [hidden] { display: none !important; }
 .game-ui { position: fixed; inset: 0; z-index: 2; pointer-events: none; color: #edf6f6; font-family: 'DM Sans', system-ui, sans-serif; --your-colour: #55d8ca; --computer-colour: #ffad85; }
-.game-header { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between; padding: 30px 40px; }
-.game-brand { display: flex; align-items: center; gap: 12px; font-size: 15px; font-weight: 800; letter-spacing: .12em; }
-.brand-mark { font-size: 32px; color: #82dcd2; line-height: 1; }
-.brand-accent { color: #7cc9c8; }
-.game-brand small { display: block; margin-top: 4px; color: #7994a1; font: 9px ui-monospace, monospace; letter-spacing: .16em; }
-.round-label { color: #a4bbc3; font: 10px ui-monospace, monospace; letter-spacing: .16em; }
-.match-bar { position: absolute; z-index: 1; top: 80px; left: 50%; width: min(700px, calc(100% - 64px)); transform: translateX(-50%); display: grid; grid-template-columns: 1fr 140px 1fr; align-items: center; gap: 22px; }
+.match-bar { position: absolute; z-index: 1; top: 28px; left: 50%; width: min(700px, calc(100% - 64px)); transform: translateX(-50%); display: grid; grid-template-columns: 1fr 140px 1fr; align-items: center; gap: 22px; }
 .player-card { display: flex; align-items: center; gap: 13px; padding: 13px 14px; border: 1px solid rgba(184,216,219,.11); border-radius: 12px; background: rgba(11,24,32,.48); transition: border-color .3s, background .3s; }
 .player-card.active { border-color: var(--your-colour); background: rgba(18,39,46,.78); }
 .player-card.opponent.active { border-color: var(--computer-colour); }
@@ -58,6 +52,7 @@ body::before {
 .opponent .player-name { text-align: right; }
 .turn-status { text-align: center; background: rgba(16,16,16,.88); border-radius: 8px; padding: 6px 0; }
 .turn-status > span, .turn-status small { display: block; font: 9px ui-monospace, monospace; letter-spacing: .12em; color: #a4c0c6; white-space: nowrap; }
+.turn-status .round-label { margin-bottom: 5px; color: #829ba5; font-size: 8px; }
 .turn-status strong { display: block; margin: 3px 0; font-size: 29px; line-height: 1; font-weight: 500; font-variant-numeric: tabular-nums; }
 .turn-status strong span { margin-left: 2px; font-size: 12px; color: #91aeb7; }
 .gain { position: absolute; top: 29%; left: 50%; transform: translateX(-50%); font-size: clamp(28px, 5vw, 46px); font-weight: 800; text-shadow: 0 3px 25px currentColor; }
@@ -88,12 +83,7 @@ body::before {
 .result-card { text-align: center; max-width: 440px; }
 .result-card .setup-description { margin: 14px auto 26px; }
 @media (max-width: 600px) {
-  .game-header { padding: 20px; }
-  .game-brand { font-size: 12px; }
-  .brand-mark { font-size: 26px; }
-  .game-brand small { font-size: 8px; }
-  .round-label { font-size: 9px; }
-  .match-bar { top: 66px; width: calc(100% - 30px); grid-template-columns: 1fr 90px 1fr; gap: 7px; }
+  .match-bar { top: 20px; width: calc(100% - 30px); grid-template-columns: 1fr 90px 1fr; gap: 7px; }
   .player-card { gap: 7px; padding: 10px 8px; }
   .player-dot { width: 9px; height: 9px; }
   .player-name { font-size: 8px; }

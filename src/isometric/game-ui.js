@@ -2,10 +2,9 @@ export function createGameUI({ onStart, onRestart }) {
   const root = document.createElement('div');
   root.className = 'game-ui';
   root.innerHTML = `
-    <header class="game-header"><div class="game-brand"><span class="brand-mark">◈</span><span>CUBE<span class="brand-accent"> / </span>DUEL<small>AN ISOMETRIC GAME</small></span></div><div class="round-label" id="round-label">READY TO PLAY</div></header>
     <section class="match-bar" id="match-bar" hidden aria-label="Match score">
       <div class="player-card" id="human-card"><span class="player-dot" id="human-dot"></span><span class="player-name">YOU<small id="human-hex"></small></span><strong id="human-score">0</strong></div>
-      <div class="turn-status"><span id="turn-label">YOUR TURN</span><strong id="timer">10<span>s</span></strong><small id="turn-hint">DRAG &amp; RELEASE</small></div>
+      <div class="turn-status"><small class="round-label" id="round-label">ROUND 1 / 6</small><span id="turn-label">YOUR TURN</span><strong id="timer">10<span>s</span></strong><small id="turn-hint">DRAG &amp; RELEASE</small></div>
       <div class="player-card opponent" id="computer-card"><strong id="computer-score">0</strong><span class="player-name">COMPUTER<small id="computer-hex"></small></span><span class="player-dot" id="computer-dot"></span></div>
     </section>
     <div class="gain" id="gain" aria-live="polite"></div>
@@ -106,7 +105,7 @@ export function createGameUI({ onStart, onRestart }) {
       root.style.setProperty('--computer-colour', computer);
     },
     update({ phase, player, round, remaining, scores, count }) {
-      get('round-label').textContent = phase === 'preparing' ? 'PREPARING ARENA' : `ROUND ${Math.min(round, 6)} / 6`;
+      get('round-label').textContent = `ROUND ${Math.min(round, 6)} / 6`;
       get('human-card').classList.toggle('active', player === 'human' && phase === 'turn');
       get('computer-card').classList.toggle('active', player === 'computer' && phase === 'turn');
       get('human-score').textContent = scores.human;
