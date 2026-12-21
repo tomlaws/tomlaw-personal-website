@@ -8,6 +8,7 @@ export const CUBE_RADIUS = .095;
 export const PLATFORM_SIZE = 6.4;
 export const CLIFF_DEPTH = PLATFORM_SIZE * 1.5;
 const STEP = 1 / 60;
+const SIMULATION_SPEED = 1.2;
 const GRAVITY = 15;
 const COLOUR_DURATION = .85;
 const BLACK = new Color('#303030');
@@ -193,7 +194,7 @@ export async function createFallingCubes(random = Math.random) {
     },
     advance(delta, viewTop) {
       if (disposed) return false;
-      accumulator += Math.min(Math.max(delta, 0), .067);
+      accumulator += Math.min(Math.max(delta, 0) * SIMULATION_SPEED, .067);
       let changed = false;
       while (accumulator >= STEP) {
         accumulator -= STEP;
