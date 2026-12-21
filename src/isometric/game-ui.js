@@ -109,7 +109,6 @@ export function createGameUI({ onStart, onRestart }) {
       get('round-label').textContent = phase === 'preparing' ? 'PREPARING ARENA' : `ROUND ${Math.min(round, 6)} / 6`;
       get('human-card').classList.toggle('active', player === 'human' && phase === 'turn');
       get('computer-card').classList.toggle('active', player === 'computer' && phase === 'turn');
-      root.querySelector('.turn-status').classList.toggle('computer-turn', player === 'computer' && phase === 'turn');
       get('human-score').textContent = scores.human;
       get('computer-score').textContent = scores.computer;
       get('turn-label').textContent = phase === 'preparing' ? 'GET READY' : phase === 'settling' ? 'CUBES SETTLING' : player === 'human' ? 'YOUR TURN' : 'COMPUTER TURN';
