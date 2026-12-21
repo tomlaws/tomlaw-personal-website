@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createFallingCubes, CUBE_COUNT } from '../src/isometric/physics.js';
-import { CAMERA_TARGET_Y, LAUNCHER_MARGIN, aimedThrow, launcherDragOffset, launcherPosition, opponentLauncherPosition, opponentThrowVelocity, recordDragMotion, throwFromDrag } from '../src/isometric/throw-gesture.js';
+import { CAMERA_TARGET_Y, LAUNCHER_MARGIN, aimedThrow, launcherDragOffset, launcherMarginForViewport, launcherPosition, opponentLauncherPosition, opponentThrowVelocity, recordDragMotion, throwFromDrag } from '../src/isometric/throw-gesture.js';
 
 const start = { x: 100, y: 100, time: 0 };
 assert.equal(throwFromDrag(start, { x: 103, y: 102, time: 100 }, 390), null);
@@ -60,6 +60,16 @@ for (const viewTop of [6.9, 16.8]) {
   assert.equal(opponent.y, position.y, 'Both players launch from the same height');
   assert.ok(projectedY < 0 && Math.abs(opponentScreenY + projectedY) < 1e-9 && Math.abs(opponentScreenX) < 1e-9,
     'The opponent mirrors the player at the top centre');
+}
+for (const [viewTop, height, compact, scoreboardBottom] of [[12.4, 844, true, 128], [10.9, 1180, false, 150]]) {
+  const margin = launcherMarginForViewport(viewTop, height, compact);
+  const near = launcherPosition(viewTop, CAMERA_TARGET_Y, margin);
+  const far = opponentLauncherPosition(viewTop, CAMERA_TARGET_Y, margin);
+  const projected = p => (2 * (p.y - CAMERA_TARGET_Y) - p.x - p.z) / Math.sqrt(6);
+  const centrePixels = (1 - projected(far) / viewTop) * height / 2;
+  const halfCubePixels = Math.sqrt(2 / 3) * height / (2 * viewTop);
+  assert.ok(centrePixels - halfCubePixels >= scoreboardBottom, 'The opponent cube clears the aligned scoreboard');
+  assert.ok(Math.abs(projected(near) + projected(far)) < 1e-9, 'Both launchers remain mirrored');
 }
 
 let seed = 3;

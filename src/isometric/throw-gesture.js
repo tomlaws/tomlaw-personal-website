@@ -97,17 +97,23 @@ export function opponentThrowVelocity(origin, target) {
 }
 // Intersect the bottom-centre viewing ray with the horizontal launcher plane.
 // The cube occupies the same screen position as the viewport changes.
-export function launcherPosition(viewTop, targetY = CAMERA_TARGET_Y) {
+export function launcherMarginForViewport(viewTop, height, compact = false) {
+  const cubeHalfPixels = Math.sqrt(2 / 3) * height / (2 * viewTop);
+  const safeTopPixels = (compact ? 128 : 150) + cubeHalfPixels + 8;
+  return Math.min(viewTop * .82, Math.max(LAUNCHER_MARGIN, 2 * viewTop * safeTopPixels / height));
+}
+
+export function launcherPosition(viewTop, targetY = CAMERA_TARGET_Y, margin = LAUNCHER_MARGIN) {
   const y = .8;
   const offsetY = y - targetY;
-  const xz = offsetY + (viewTop - LAUNCHER_MARGIN) / Math.sqrt(2 / 3);
+  const xz = offsetY + (viewTop - margin) / Math.sqrt(2 / 3);
   return { x: xz, y, z: xz };
 }
 
 // Place the opponent at the top centre, opposite the player's launcher.
-export function opponentLauncherPosition(viewTop, targetY = CAMERA_TARGET_Y) {
+export function opponentLauncherPosition(viewTop, targetY = CAMERA_TARGET_Y, margin = LAUNCHER_MARGIN) {
   const y = .8;
-  const screenY = viewTop - LAUNCHER_MARGIN;
+  const screenY = viewTop - margin;
   const midpoint = y - targetY - screenY / Math.sqrt(2 / 3);
   return { x: midpoint, y, z: midpoint };
 }

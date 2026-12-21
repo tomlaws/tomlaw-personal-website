@@ -3,7 +3,7 @@ import { attribute, bumpMap, float, normalView, positionWorld, smoothstep, textu
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { contactShadows, studioEnvironment } from './studio-lighting.js';
 import { createFallingCubes, CUBE_SIZE, CUBE_RADIUS, PLATFORM_SIZE, PLATFORM_RADIUS, CLIFF_DEPTH } from './physics.js';
-import { CAMERA_TARGET_Y, aimedThrow, ballisticVelocity, cameraDistance, launcherPosition, opponentLauncherPosition, opponentThrowVelocity, recordDragMotion } from './throw-gesture.js';
+import { CAMERA_TARGET_Y, aimedThrow, ballisticVelocity, cameraDistance, launcherMarginForViewport, launcherPosition, opponentLauncherPosition, opponentThrowVelocity, recordDragMotion } from './throw-gesture.js';
 import { createGameUI } from './game-ui.js';
 import { createMatch } from './match.js';
 import './style.css';
@@ -248,6 +248,7 @@ let sceneDisposed = false;
 let viewTop = 6.9;
 let cameraTargetY = CAMERA_TARGET_Y;
 let touchAiming = false;
+let launchMargin = 2.25;
 
 // Keep the composition fully visible at narrow and wide aspect ratios.
 function fitViewport(activeRenderer) {
@@ -260,6 +261,7 @@ function fitViewport(activeRenderer) {
   // legible and easier to target without changing their physical dimensions.
   const worldWidth = width <= 600 ? PLATFORM_SIZE * Math.SQRT2 / .94 : 15.5;
   viewTop = Math.max(13.8, worldWidth / aspect) / 2;
+  launchMargin = launcherMarginForViewport(viewTop, height, width <= 600);
   columnFadeStart.value = -viewTop * .35;
   columnFadeEnd.value = -viewTop * 1.05;
   const distance = cameraDistance(viewTop);
@@ -277,7 +279,7 @@ function fitViewport(activeRenderer) {
   camera.updateMatrixWorld(true);
   gesture = undefined;
   launcher.position.copy(match?.state.player === 'computer' && match.state.phase === 'turn'
-    ? opponentLauncherPosition(viewTop, cameraTargetY) : launcherPosition(viewTop, cameraTargetY));
+    ? opponentLauncherPosition(viewTop, cameraTargetY, launchMargin) : launcherPosition(viewTop, cameraTargetY, launchMargin));
   canvas.style.cursor = 'default';
   activeRenderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2, Math.sqrt(3_000_000 / (width * height))));
   activeRenderer.setSize(width, height, false);
@@ -331,7 +333,7 @@ function animate(timestamp) {
     needsRender = true;
   }
   if (match?.state.phase === 'turn' && match.state.player === 'computer') {
-    const base = opponentLauncherPosition(viewTop, cameraTargetY);
+    const base = opponentLauncherPosition(viewTop, cameraTargetY, launchMargin);
     const elapsed = 10000 - (match.state.deadline - timestamp);
     const windup = THREE.MathUtils.clamp((elapsed - 450) / 800, 0, 1);
     const reach = windup * windup * .9;
@@ -401,7 +403,7 @@ function endDrag(event) {
   if (disposed || !gesture || event.pointerId !== gesture.id) return;
   const end = { x: event.clientX, y: event.clientY, time: event.timeStamp };
   recordDragMotion(gesture, end);
-  const origin = launcherPosition(viewTop, cameraTargetY);
+  const origin = launcherPosition(viewTop, cameraTargetY, launchMargin);
   const impulse = event.button === 0 && event.isPrimary !== false && aimedThrow(gesture, end, origin, canvas.clientHeight, launcherUnitsPerPixel());
   const wasActive = simulation.active;
   if (impulse && match?.state.phase === 'turn' && match.state.player === 'human') {
@@ -432,7 +434,7 @@ function automaticThrow(player) {
     origin = { x: launcher.position.x, y: launcher.position.y, z: launcher.position.z };
     impulse = opponentThrowVelocity(origin, target);
   } else {
-    origin = launcherPosition(viewTop, cameraTargetY);
+    origin = launcherPosition(viewTop, cameraTargetY, launchMargin);
     impulse = ballisticVelocity(origin, target, 1.4);
   }
   if (simulation.addBlock(impulse, origin)) {
@@ -475,7 +477,7 @@ function startMatch(humanColour) {
         needsRender = true;
         if (state.phase === 'turn') {
           launcher.position.copy(state.player === 'computer'
-            ? opponentLauncherPosition(viewTop, cameraTargetY) : launcherPosition(viewTop, cameraTargetY));
+            ? opponentLauncherPosition(viewTop, cameraTargetY, launchMargin) : launcherPosition(viewTop, cameraTargetY, launchMargin));
           if (state.player === 'computer') computerAim = chooseAutomaticTarget('computer');
         }
         if (state.phase !== 'turn' || state.player !== 'human') canvas.style.cursor = 'default';
@@ -493,7 +495,7 @@ function cancelDrag(event) {
   if (!gesture || (event?.type === 'pointercancel' && event.pointerId !== gesture.id)) return;
   gesture = undefined;
   ui?.hideAim();
-  launcher.position.copy(launcherPosition(viewTop, cameraTargetY));
+  launcher.position.copy(launcherPosition(viewTop, cameraTargetY, launchMargin));
   canvas.style.cursor = 'default';
   needsRender = true;
   draw();
