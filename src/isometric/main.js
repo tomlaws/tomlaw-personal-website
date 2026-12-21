@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { contactShadows, studioEnvironment } from './studio-lighting.js';
 import { createFallingCubes, CUBE_SIZE, CUBE_RADIUS, PLATFORM_SIZE, CLIFF_DEPTH } from './physics.js';
+import { throwFromDrag } from './throw-gesture.js';
 import './style.css';
 
 let canvas = document.getElementById('isometric');
@@ -91,10 +92,7 @@ function createScene() {
       transform.quaternion.copy(body.rotation());
       transform.updateMatrix();
       cubes.setMatrixAt(index, transform.matrix);
-      const hue = body.userData.hue;
-      if (hue === null) colour.set('#303030');
-      else colour.setHSL(hue, .72, .56, THREE.SRGBColorSpace);
-      cubes.setColorAt(index, colour);
+      cubes.setColorAt(index, body.userData.colour);
       return position;
     });
     cubes.instanceMatrix.needsUpdate = true;
@@ -172,20 +170,39 @@ function animate(timestamp) {
   }
 }
 
-function addCube(event) {
+let gesture;
+function beginDrag(event) {
   if (event.button !== 0 || event.isPrimary === false || disposed) return;
+  gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp };
+  if (event.target === canvas) {
+    try { canvas.setPointerCapture(event.pointerId); } catch { /* Capture may be unavailable. */ }
+  }
+}
+
+function endDrag(event) {
+  if (disposed || !gesture || event.pointerId !== gesture.id) return;
+  const start = gesture;
+  gesture = undefined;
+  if (event.button !== 0 || event.isPrimary === false) return;
+  const impulse = throwFromDrag(start,
+    { x: event.clientX, y: event.clientY, time: event.timeStamp },
+    Math.min(canvas.clientWidth, canvas.clientHeight));
+  if (!impulse) return;
   const wasActive = simulation.active;
-  simulation.addBlock();
+  simulation.addBlock(impulse);
   if (!wasActive && renderer && !document.hidden) {
     previousTime = undefined;
     renderer.setAnimationLoop(animate);
   }
 }
 
+function cancelDrag() { gesture = undefined; }
+
 function resume() {
   previousTime = undefined;
   if (!renderer) return;
   if (document.hidden) {
+    cancelDrag();
     renderer.setAnimationLoop(null);
     return;
   }
@@ -313,7 +330,10 @@ function dispose() {
   window.removeEventListener('pageshow', resume);
   window.removeEventListener('pagehide', onPageHide);
   window.removeEventListener('resize', resize);
-  document.removeEventListener(dropEvent, addCube, true);
+  document.removeEventListener('pointerdown', beginDrag, true);
+  document.removeEventListener('pointerup', endDrag, true);
+  document.removeEventListener('pointercancel', cancelDrag, true);
+  window.removeEventListener('blur', cancelDrag);
   document.removeEventListener('visibilitychange', resume);
 }
 
@@ -346,10 +366,11 @@ function onPageHide(event) {
 }
 
 window.addEventListener('resize', resize);
-// Capture pointer releases directly, including Safari touches on the canvas.
-// Use a single event type to avoid adding two cubes for a synthesized click.
-const dropEvent = 'PointerEvent' in window ? 'pointerup' : 'click';
-document.addEventListener(dropEvent, addCube, { capture: true, passive: true });
+const pointerOptions = { capture: true, passive: true };
+document.addEventListener('pointerdown', beginDrag, pointerOptions);
+document.addEventListener('pointerup', endDrag, pointerOptions);
+document.addEventListener('pointercancel', cancelDrag, pointerOptions);
+window.addEventListener('blur', cancelDrag);
 document.addEventListener('visibilitychange', resume);
 window.addEventListener('pageshow', resume);
 window.addEventListener('pagehide', onPageHide);
