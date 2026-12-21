@@ -14,7 +14,7 @@ const existing = cube('human');
 const opponent = cube('computer');
 const thrown = cube('human', false);
 const simulation = { active: false, shotContacted: false, bodies: [existing, opponent], setReadyColour() {}, setReadyCube() {}, drainColourEvents() { return []; } };
-const game = createMatch({ simulation, humanColour: '#44ccff', computerColour: '#ff7755', onChange() {}, onFinish() {}, onAutomaticThrow() {} });
+const game = createMatch({ simulation, humanColour: '#44ccff', computerColour: '#ff7755', startingRandom: () => 0, onChange() {}, onFinish() {}, onAutomaticThrow() {} });
 game.tick(0);
 assert.equal(game.state.scores.human, 1);
 // Queuing a projectile does not count until it lands on the arena.

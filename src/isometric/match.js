@@ -36,10 +36,11 @@ export function createBalancedDecks(random = Math.random) {
   return { human: shuffle(), computer: shuffle() };
 }
 
-export function createMatch({ simulation, humanColour, computerColour, onChange, onFinish, onAutomaticThrow, random = Math.random }) {
+export function createMatch({ simulation, humanColour, computerColour, onChange, onFinish, onAutomaticThrow, random = Math.random, startingRandom = random }) {
   const colours = { human: humanColour, computer: computerColour };
   const decks = createBalancedDecks(random);
-  const state = { phase: 'preparing', player: 'human', round: 1, remaining: 10, count: 0,
+  const firstPlayer = startingRandom() < .5 ? 'human' : 'computer';
+  const state = { phase: 'preparing', player: firstPlayer, round: 1, remaining: 10, count: 0,
     scores: { human: 0, computer: 0 }, deadline: 0, computerAt: 0,
     humanHand: decks.human, selectedIndex: 2, shotContacted: false };
   let readyIndex = 0;
@@ -79,8 +80,8 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
     simulation.setReadyCube(cube.number, cube.fire);
   }
   function nextTurn(now) {
-    if (state.player === 'human') state.player = 'computer';
-    else if (state.round < 6) { state.player = 'human'; state.round++; }
+    if (state.player === firstPlayer) state.player = firstPlayer === 'human' ? 'computer' : 'human';
+    else if (state.round < 6) { state.player = firstPlayer; state.round++; }
     else {
       state.phase = 'finished';
       state.scores = scores();

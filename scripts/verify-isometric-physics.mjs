@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { createFallingCubes, CUBE_COUNT } from '../src/isometric/physics.js';
-import { CAMERA_TARGET_Y, LAUNCHER_MARGIN, aimedThrow, classifyLauncherGesture, countdownShake, launcherDragOffset, launcherMarginForViewport, launcherPosition, opponentLauncherPosition, opponentThrowVelocity, recordDragMotion, throwFromDrag } from '../src/isometric/throw-gesture.js';
+import { CAMERA_TARGET_Y, LAUNCHER_MARGIN, aimedThrow, arenaSwipeTarget, classifyLauncherGesture, computerViewForTarget, countdownShake, launcherDragOffset, launcherMarginForViewport, playerLauncherMarginForViewport, launcherPosition, opponentLauncherPosition, opponentThrowVelocity, recordDragMotion, rotateAroundY, throwFromDrag } from '../src/isometric/throw-gesture.js';
+
+assert.equal(arenaSwipeTarget(0, 100, 5), -Math.PI / 2, 'A right swipe turns one corner');
+assert.equal(arenaSwipeTarget(0, -100, 5), Math.PI / 2, 'A left swipe turns one corner');
+assert.equal(arenaSwipeTarget(Math.PI / 2, 10, 0), Math.PI / 2, 'A small movement returns to the current corner');
+assert.equal(arenaSwipeTarget(0, 60, 80), 0, 'A vertical gesture does not rotate');
+assert.ok(Math.abs(arenaSwipeTarget(3 * Math.PI / 2, -100, 0) - 2 * Math.PI) < 1e-9, 'Four swipes return to the original view');
+assert.equal(computerViewForTarget(10, CAMERA_TARGET_Y, LAUNCHER_MARGIN, 0, { x: -3, z: -3 }), 0, 'Computer keeps a good view');
+assert.equal(computerViewForTarget(10, CAMERA_TARGET_Y, LAUNCHER_MARGIN, 0, { x: 3, z: 3 }), Math.PI, 'Computer turns towards a distant target');
 
 const shakePeak = Math.PI / (2 * .032);
 assert.equal(countdownShake(3, shakePeak), 0, 'the warning begins only near the deadline');
@@ -42,6 +50,20 @@ const aimEnd = { x: 195, y: 770 - (zoomedViewTop - LAUNCHER_MARGIN) / unitsPerPi
 recordDragMotion(aimStart, aimEnd);
 const aimed = aimedThrow(aimStart, aimEnd, phoneOrigin, 844, unitsPerPixel);
 assert.ok(aimed && aimed.x < 0 && aimed.z < 0 && aimed.y > 0, 'Aiming at the arena launches toward it from the near side');
+for (const rotation of [Math.PI / 4, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+  const rotatedOrigin = launcherPosition(zoomedViewTop, phoneTargetY, LAUNCHER_MARGIN, rotation);
+  const expectedOrigin = rotateAroundY(phoneOrigin, rotation);
+  const rotatedAim = aimedThrow(aimStart, aimEnd, rotatedOrigin, 844, unitsPerPixel, rotation);
+  const expectedAim = rotateAroundY(aimed, rotation);
+  for (const axis of ['x', 'y', 'z']) {
+    assert.ok(Math.abs(rotatedOrigin[axis] - expectedOrigin[axis]) < 1e-9, 'Player launcher follows the camera');
+    assert.ok(Math.abs(rotatedAim[axis] - expectedAim[axis]) < 1e-9, 'Aiming follows the rotated view');
+  }
+  const opponent = opponentLauncherPosition(zoomedViewTop, phoneTargetY, LAUNCHER_MARGIN, rotation);
+  const expectedOpponent = rotateAroundY(opponentLauncherPosition(zoomedViewTop, phoneTargetY), rotation);
+  assert.ok(Math.abs(opponent.x - expectedOpponent.x) < 1e-9 && Math.abs(opponent.z - expectedOpponent.z) < 1e-9,
+    'Opponent launcher follows the camera when rotated');
+}
 assert.ok(Math.hypot(aimed.x, aimed.y, aimed.z) <= 18, 'A centred phone shot can reach its target within the physics speed limit');
 assert.equal(aimedThrow({x:0,y:0}, {x:2,y:1}, phoneOrigin, 844, unitsPerPixel), null, 'A tap does not throw');
 const right = drag(120, 0, 16);
@@ -83,6 +105,19 @@ for (const [viewTop, height, compact, scoreboardBottom] of [[12.4, 844, true, 12
   assert.ok(centrePixels - halfCubePixels >= scoreboardBottom, 'The opponent cube clears the aligned scoreboard');
   assert.ok(Math.abs(projected(near) + projected(far)) < 1e-9, 'Both launchers remain mirrored');
 }
+
+for (const [width, height] of [[320, 568], [360, 640], [390, 844], [430, 932]]) {
+  const top = Math.max(13.8, (7.6 * Math.SQRT2 / .94) / (width / height)) / 2;
+  const playerMargin = playerLauncherMarginForViewport(top, height, true);
+  const opponentMargin = launcherMarginForViewport(top, height, true);
+  const halfCube = Math.sqrt(2 / 3) * height / (2 * top);
+  const playerFromBottom = height * playerMargin / (2 * top);
+  assert.ok(playerMargin < opponentMargin, 'the phone player launcher sits farther from the arena');
+  assert.ok(playerFromBottom - halfCube >= 48, 'the phone launcher stays above the bottom touch area');
+  const opponentFromTop = height * opponentMargin / (2 * top);
+  assert.ok(opponentFromTop - halfCube >= 128, 'the opponent still clears the scoreboard');
+}
+assert.equal(playerLauncherMarginForViewport(10, 800, false), launcherMarginForViewport(10, 800, false), 'desktop launcher placement stays unchanged');
 
 let seed = 3;
 const random = () => ((seed = Math.imul(seed, 1664525) + 1013904223 | 0) >>> 0) / 4294967296;

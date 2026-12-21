@@ -31,7 +31,7 @@ const simulation = { active: false, bodies: [],
   setReadyColour() {}, setReadyCube(number, fire) { this.ready = { number, fire }; },
   drainColourEvents() { return []; } };
 let game, automaticCube;
-game = createMatch({ simulation, humanColour: '#12aabb', computerColour: '#dd2244', random: randomFromSeed(),
+game = createMatch({ simulation, humanColour: '#12aabb', computerColour: '#dd2244', random: randomFromSeed(), startingRandom: () => 0,
   onChange() {}, onFinish() {}, onAutomaticThrow() { automaticCube = { ...simulation.ready }; game.submit(); simulation.active = true; } });
 game.tick(0);
 assert.deepEqual(game.state.humanHand, expected.human, 'the complete human hand is visible at the first turn');

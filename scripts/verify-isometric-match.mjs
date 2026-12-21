@@ -56,7 +56,7 @@ const bodies = [
 ];
 const simulation = { active: true, bodies, setReadyColour(colour, player) { this.ready = { colour, player }; }, setReadyCube(number, fire) { this.cube = { number, fire }; }, drainColourEvents() { return events.splice(0); } };
 let finish, automatic = [], updates = 0, game;
-game = createMatch({ simulation, humanColour: '#00aabb', computerColour: '#ff5522', onChange: () => updates++, onFinish: result => { finish = {...result}; }, onAutomaticThrow: player => { automatic.push(player); assert.equal(game.submit(), true); simulation.active = true; } });
+game = createMatch({ simulation, humanColour: '#00aabb', computerColour: '#ff5522', startingRandom: () => 0, onChange: () => updates++, onFinish: result => { finish = {...result}; }, onAutomaticThrow: player => { automatic.push(player); assert.equal(game.submit(), true); simulation.active = true; } });
 game.tick(0);
 assert.equal(game.state.phase, 'preparing');
 simulation.active = false;
@@ -89,4 +89,27 @@ assert.deepEqual(finish, { human: 1, computer: 1 });
 assert.equal(automatic.length, 12, 'Timeouts and computer turns each submit one throw');
 assert.deepEqual(dealt.human.map(key).sort(), dealt.computer.map(key).sort(), 'All 12 turns use the balanced decks');
 assert.ok(updates > 12);
+// Starting with the computer must still give each player six turns, with the
+// round changing only after both players have played.
+simulation.active = false;
+let computerFirst;
+let computerFirstFinish = false;
+computerFirst = createMatch({ simulation, humanColour: '#00aabb', computerColour: '#ff5522', startingRandom: () => .5,
+  onChange() {}, onFinish() { computerFirstFinish = true; }, onAutomaticThrow() { computerFirst.submit(); simulation.active = true; } });
+computerFirst.tick(0);
+let computerNow = 0;
+for (let i = 0; i < 12; i++) {
+  assert.equal(computerFirst.state.player, i % 2 ? 'human' : 'computer');
+  assert.equal(computerFirst.state.round, Math.floor(i / 2) + 1);
+  computerNow += i % 2 ? 10000 : 1250;
+  computerFirst.tick(computerNow);
+  assert.equal(computerFirst.state.phase, 'settling');
+  simulation.active = false;
+  computerFirst.tick(++computerNow);
+  computerNow += 650;
+  computerFirst.tick(computerNow);
+}
+assert.equal(computerFirst.state.phase, 'finished');
+assert.equal(computerFirstFinish, true);
+assert.equal(computerFirst.state.humanHand.length, 0, 'The human uses all six cubes when going second');
 console.log('Isometric match: turn timing, automatic throws, ownership scoring, six rounds, counters and result passed.');

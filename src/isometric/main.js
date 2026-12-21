@@ -3,7 +3,7 @@ import { attribute, bumpMap, float, normalView, positionWorld, smoothstep, textu
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { contactShadows, studioEnvironment } from './studio-lighting.js';
 import { createFallingCubes, CUBE_SIZE, CUBE_RADIUS, PLATFORM_SIZE, PLATFORM_RADIUS, CLIFF_DEPTH } from './physics.js';
-import { CAMERA_TARGET_Y, aimedThrow, ballisticVelocity, cameraDistance, classifyLauncherGesture, countdownShake, launcherMarginForViewport, launcherPosition, opponentLauncherPosition, opponentThrowVelocity, recordDragMotion } from './throw-gesture.js';
+import { CAMERA_TARGET_Y, aimedThrow, arenaSwipeTarget, ballisticVelocity, cameraDistance, classifyLauncherGesture, computerViewForTarget, countdownShake, launcherMarginForViewport, playerLauncherMarginForViewport, launcherPosition, opponentLauncherPosition, opponentThrowVelocity, recordDragMotion, rotateAroundY } from './throw-gesture.js';
 import { createGameUI } from './game-ui.js';
 import { createMatch, draggedHandPosition, movingHandOffset, nearestHandIndex } from './match.js';
 import { createVictoryFireworks, createVictorySpread, victoryColumn, victoryCube, VICTORY_DURATION } from './victory.js';
@@ -160,6 +160,7 @@ function createScene() {
   haloTexture.colorSpace = THREE.SRGBColorSpace;
   const haloMaterial = new THREE.SpriteMaterial({ map: haloTexture, transparent: true, depthWrite: false });
   scene.userData.flameTemplates = [glowMaterial, emberMaterial, haloMaterial];
+  const flameBehind = new THREE.Vector3();
   function createFlame() {
     const group = new THREE.Group();
     const [rimMaterial, sparkMaterial, auraMaterial] = scene.userData.flameTemplates.map(template => template.clone());
@@ -172,11 +173,14 @@ function createScene() {
     halo.position.set(-.65, -.65, -.65);
     halo.scale.set(2.25, 2.25, 1);
     group.add(halo);
+    group.userData.halo = halo;
     return group;
   }
   function updateFlame(group, position, rotation, time, cubeColour) {
     group.position.copy(position);
     group.children[0].quaternion.copy(rotation);
+    // The halo belongs behind the cube from the current camera angle.
+    group.userData.halo.position.copy(flameBehind);
     for (const flameMaterial of group.userData.materials) flameMaterial.color.copy(cubeColour);
     for (let i = 0; i < 4; i++) {
       const phase = (time * .00028 + i / 4) % 1;
@@ -229,6 +233,7 @@ function createScene() {
   allocateBatches();
 
   function sync() {
+    camera.getWorldDirection(flameBehind).multiplyScalar(.65 * Math.sqrt(3));
     if (simulation.bodies.length > capacity) {
       capacity = Math.max(capacity * 2, simulation.bodies.length);
       allocateBatches();
@@ -245,6 +250,9 @@ function createScene() {
     const showHand = match?.state.phase === 'turn' && match.state.player === 'human';
     const shake = showHand && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
       ? countdownShake(match.state.remaining, time) : 0;
+    // Turn the ready cube and the whole hand with the changing view while
+    // retaining their screen position for selection and aiming.
+    launcher.rotation.y = -orbitAngle;
     launcher.rotation.z = shake;
     const handMoving = showHand && (handMotion.dragging || Math.abs(handMotion.target - handMotion.value) > .001);
     launcher.visible = match?.state.phase === 'turn' && !handMoving;
@@ -292,6 +300,7 @@ function createScene() {
         const scale = .7 + .3 * centreWeight;
         preview.mesh.visible = handMoving || index !== selected;
         preview.mesh.scale.setScalar(scale);
+        preview.mesh.rotation.y = -orbitAngle;
         preview.mesh.rotation.z = index === selected ? shake : 0;
         preview.number.value = cube.number;
         preview.brightness.value = .78 + .22 * centreWeight;
@@ -339,6 +348,24 @@ let viewTop = 6.9;
 let cameraTargetY = CAMERA_TARGET_Y;
 let touchAiming = false;
 let launchMargin = 2.25;
+let playerLaunchMargin = 2.25;
+let orbitAngle = 0;
+let orbitTarget = 0;
+let orbitGesture;
+
+function updateCameraOrbit() {
+  const base = cameraDistance(viewTop) / Math.sqrt(3);
+  const position = rotateAroundY({ x: base, y: base, z: base }, orbitAngle);
+  camera.position.set(position.x, position.y + cameraTargetY, position.z);
+  camera.lookAt(0, cameraTargetY, 0);
+  camera.updateMatrixWorld(true);
+  if (match?.state.phase === 'turn') {
+    launcher.position.copy(match.state.player === 'computer'
+      ? opponentLauncherPosition(viewTop, cameraTargetY, launchMargin, orbitAngle)
+      : launcherPosition(viewTop, cameraTargetY, playerLaunchMargin, orbitAngle));
+  }
+  needsRender = true;
+}
 
 // Keep the composition fully visible at narrow and wide aspect ratios.
 function fitViewport(activeRenderer) {
@@ -352,24 +379,23 @@ function fitViewport(activeRenderer) {
   const worldWidth = width <= 600 ? PLATFORM_SIZE * Math.SQRT2 / .94 : 15.5;
   viewTop = Math.max(13.8, worldWidth / aspect) / 2;
   launchMargin = launcherMarginForViewport(viewTop, height, width <= 600);
+  playerLaunchMargin = playerLauncherMarginForViewport(viewTop, height, width <= 600);
   columnFadeStart.value = -viewTop * .35;
   columnFadeEnd.value = -viewTop * 1.05;
   const distance = cameraDistance(viewTop);
-  const target = new THREE.Vector3(0, cameraTargetY, 0);
   camera.left = -viewTop * aspect;
   camera.right = viewTop * aspect;
   camera.top = viewTop;
   camera.bottom = -viewTop;
-  camera.position.setScalar(distance / Math.sqrt(3)).add(target);
-  camera.lookAt(target);
+  updateCameraOrbit();
   camera.far = distance + viewTop * 3 + 40;
   scene.fog.near = distance + 1.4;
   scene.fog.far = distance + 55;
   camera.updateProjectionMatrix();
-  camera.updateMatrixWorld(true);
   gesture = undefined;
+  orbitGesture = undefined;
   launcher.position.copy(match?.state.player === 'computer' && match.state.phase === 'turn'
-    ? opponentLauncherPosition(viewTop, cameraTargetY, launchMargin) : launcherPosition(viewTop, cameraTargetY, launchMargin));
+    ? opponentLauncherPosition(viewTop, cameraTargetY, launchMargin, orbitAngle) : launcherPosition(viewTop, cameraTargetY, playerLaunchMargin, orbitAngle));
   canvas.style.cursor = 'default';
   activeRenderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2, Math.sqrt(3_000_000 / (width * height))));
   activeRenderer.setSize(width, height, false);
@@ -416,6 +442,13 @@ function animate(timestamp) {
   const delta = previousTime === undefined ? 0 : (timestamp - previousTime) / 1000;
   previousTime = timestamp;
   if (!victory && simulation.active && simulation.advance(delta, viewTop, touchAiming ? 1.2 : 1)) needsRender = true;
+  let orbitTransitioning = false;
+  if (!orbitGesture && !gesture && Math.abs(orbitTarget - orbitAngle) > .0001) {
+    orbitAngle += (orbitTarget - orbitAngle) * (1 - Math.exp(-12 * Math.min(delta, .1)));
+    if (Math.abs(orbitTarget - orbitAngle) < .001) orbitAngle = orbitTarget;
+    updateCameraOrbit();
+    orbitTransitioning = orbitAngle !== orbitTarget;
+  }
   const columnTransitioning = Math.abs(platformMaterial.color.r - targetColumn.r) + Math.abs(platformMaterial.color.g - targetColumn.g)
       + Math.abs(platformMaterial.color.b - targetColumn.b) > .001;
   if (columnTransitioning) {
@@ -423,7 +456,7 @@ function animate(timestamp) {
     needsRender = true;
   }
   if (match?.state.phase === 'turn' && match.state.player === 'computer') {
-    const base = opponentLauncherPosition(viewTop, cameraTargetY, launchMargin);
+    const base = opponentLauncherPosition(viewTop, cameraTargetY, launchMargin, orbitAngle);
     const elapsed = 10000 - (match.state.deadline - timestamp);
     const windup = THREE.MathUtils.clamp((elapsed - 450) / 800, 0, 1);
     const reach = windup * windup * .9;
@@ -459,7 +492,7 @@ function animate(timestamp) {
       !window.matchMedia('(prefers-reduced-motion: reduce)').matches) needsRender = true;
   if (needsRender) draw();
   if (completedVictory) ui.finish(completedVictory);
-  if ((!simulation.active || victory?.finished) && !columnTransitioning && (!victory || victory.finished) && (!match || match.state.phase === 'finished')) {
+  if ((!simulation.active || victory?.finished) && !columnTransitioning && !orbitTransitioning && (!victory || victory.finished) && (!match || match.state.phase === 'finished')) {
     renderer.setAnimationLoop(null);
     previousTime = undefined;
   }
@@ -491,7 +524,15 @@ function overLauncher(event) {
 }
 
 function beginDrag(event) {
-  if (event.target.closest?.('#cube-hand') || !renderer || disposed || match?.state.phase !== 'turn' || match.state.player !== 'human' || gesture || event.button !== 0 || event.isPrimary === false || !overLauncher(event)) return;
+  if (!renderer || disposed || !match || match.state.phase === 'finished' || gesture || orbitGesture || event.button !== 0 || event.isPrimary === false) return;
+  if (event.target !== canvas) return;
+  if (match.state.phase === 'turn' && match.state.player === 'computer') return;
+  if (match.state.phase !== 'turn' || match.state.player !== 'human' || !overLauncher(event)) {
+    orbitGesture = { id: event.pointerId, x: event.clientX, y: event.clientY, angle: orbitAngle, base: orbitTarget };
+    canvas.style.cursor = 'grabbing';
+    try { canvas.setPointerCapture(event.pointerId); } catch { /* Capture may be unavailable. */ }
+    return;
+  }
   gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp };
   const bounds = canvas.getBoundingClientRect();
   const projected = launcher.position.clone().project(camera);
@@ -503,6 +544,15 @@ function beginDrag(event) {
 
 function moveDrag(event) {
   if (!renderer || disposed) return;
+  if (orbitGesture) {
+    if (event.pointerId !== orbitGesture.id) return;
+    const dx = event.clientX - orbitGesture.x, dy = event.clientY - orbitGesture.y;
+    const progress = Math.abs(dx) > Math.abs(dy) * 1.2 ? THREE.MathUtils.clamp(dx / Math.min(180, canvas.clientWidth * .45), -1, 1) : 0;
+    orbitAngle = orbitGesture.angle - progress * Math.PI / 2;
+    updateCameraOrbit();
+    draw();
+    return;
+  }
   if (gesture) {
     if (event.pointerId !== gesture.id) return;
     if (!recordDragMotion(gesture, { x: event.clientX, y: event.clientY, time: event.timeStamp })) return;
@@ -523,6 +573,13 @@ function moveDrag(event) {
 }
 
 function endDrag(event) {
+  if (orbitGesture && event.pointerId === orbitGesture.id) {
+    orbitTarget = arenaSwipeTarget(orbitGesture.base, event.clientX - orbitGesture.x, event.clientY - orbitGesture.y);
+    orbitGesture = undefined;
+    canvas.style.cursor = 'default';
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { orbitAngle = orbitTarget; updateCameraOrbit(); draw(); }
+    return;
+  }
   if (disposed || !gesture || event.pointerId !== gesture.id) return;
   const end = { x: event.clientX, y: event.clientY, time: event.timeStamp };
   recordDragMotion(gesture, end);
@@ -535,8 +592,8 @@ function endDrag(event) {
     cancelDrag();
     return;
   }
-  const origin = launcherPosition(viewTop, cameraTargetY, launchMargin);
-  const impulse = event.button === 0 && event.isPrimary !== false && aimedThrow(gesture, end, origin, canvas.clientHeight, launcherUnitsPerPixel());
+  const origin = launcherPosition(viewTop, cameraTargetY, playerLaunchMargin, orbitAngle);
+  const impulse = event.button === 0 && event.isPrimary !== false && aimedThrow(gesture, end, origin, canvas.clientHeight, launcherUnitsPerPixel(), orbitAngle);
   const wasActive = simulation.active;
   if (impulse && match?.state.phase === 'turn' && match.state.player === 'human') {
     if (simulation.addBlock(impulse, origin)) match.submit();
@@ -566,7 +623,7 @@ function automaticThrow(player) {
     origin = { x: launcher.position.x, y: launcher.position.y, z: launcher.position.z };
     impulse = opponentThrowVelocity(origin, target);
   } else {
-    origin = launcherPosition(viewTop, cameraTargetY, launchMargin);
+    origin = launcherPosition(viewTop, cameraTargetY, playerLaunchMargin, orbitAngle);
     impulse = ballisticVelocity(origin, target, 1.4);
   }
   if (simulation.addBlock(impulse, origin)) {
@@ -623,8 +680,13 @@ function startMatch(humanColour) {
         needsRender = true;
         if (state.phase === 'turn') {
           launcher.position.copy(state.player === 'computer'
-            ? opponentLauncherPosition(viewTop, cameraTargetY, launchMargin) : launcherPosition(viewTop, cameraTargetY, launchMargin));
-          if (state.player === 'computer') computerAim = chooseAutomaticTarget('computer');
+            ? opponentLauncherPosition(viewTop, cameraTargetY, launchMargin, orbitAngle) : launcherPosition(viewTop, cameraTargetY, playerLaunchMargin, orbitAngle));
+          if (state.player === 'computer') {
+            computerAim = chooseAutomaticTarget('computer');
+            orbitGesture = undefined;
+            orbitTarget = computerViewForTarget(viewTop, cameraTargetY, launchMargin, orbitTarget, computerAim);
+            if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { orbitAngle = orbitTarget; updateCameraOrbit(); }
+          }
         }
         if (state.phase !== 'turn' || state.player !== 'human') canvas.style.cursor = 'default';
       }
@@ -655,11 +717,16 @@ function startMatch(humanColour) {
 }
 
 function cancelDrag(event) {
+  if (orbitGesture && (!event || event.pointerId === orbitGesture.id)) {
+    orbitTarget = orbitGesture.base;
+    orbitGesture = undefined;
+    canvas.style.cursor = 'default';
+  }
   if (!gesture || (event?.type === 'pointercancel' && event.pointerId !== gesture.id)) return;
   if (gesture.mode === 'select') endHandSwipe();
   gesture = undefined;
   ui?.hideAim();
-  launcher.position.copy(launcherPosition(viewTop, cameraTargetY, launchMargin));
+  launcher.position.copy(launcherPosition(viewTop, cameraTargetY, playerLaunchMargin, orbitAngle));
   canvas.style.cursor = 'default';
   needsRender = true;
   draw();

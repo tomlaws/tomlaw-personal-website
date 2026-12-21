@@ -76,10 +76,10 @@ export function launcherDragOffset(dx, dy, unitsPerPixel, alignDepth = false) {
 
 // A drag chooses a destination, but the cube always travels there as a
 // projectile from the launcher rather than being carried to the endpoint.
-export function aimedThrow(start, end, origin, viewportHeight, unitsPerPixel) {
+export function aimedThrow(start, end, origin, viewportHeight, unitsPerPixel, rotation = 0) {
   const dx = end.x - start.x, dy = end.y - start.y;
   if (Math.hypot(dx, dy) < 12) return null;
-  const offset = launcherDragOffset(dx, dy, unitsPerPixel, true);
+  const offset = rotateAroundY(launcherDragOffset(dx, dy, unitsPerPixel, true), rotation);
   const target = { x: origin.x + offset.x, y: origin.y + offset.y, z: origin.z + offset.z };
   const flick = throwFromDrag(start, end, viewportHeight, unitsPerPixel);
   const speed = flick ? Math.hypot(flick.x, flick.y, flick.z) : 0;
@@ -117,17 +117,49 @@ export function launcherMarginForViewport(viewTop, height, compact = false) {
   return Math.min(viewTop * .82, Math.max(LAUNCHER_MARGIN, 2 * viewTop * safeTopPixels / height));
 }
 
-export function launcherPosition(viewTop, targetY = CAMERA_TARGET_Y, margin = LAUNCHER_MARGIN) {
+// The player has no header beneath the launcher. On phones, put the cube
+// nearer the bottom while leaving room for the home indicator and touch input.
+export function playerLauncherMarginForViewport(viewTop, height, compact = false) {
+  if (!compact) return launcherMarginForViewport(viewTop, height, false);
+  const cubeHalfPixels = Math.sqrt(2 / 3) * height / (2 * viewTop);
+  const safeBottomPixels = 48 + cubeHalfPixels + 8;
+  return Math.min(viewTop * .82, Math.max(LAUNCHER_MARGIN, 2 * viewTop * safeBottomPixels / height));
+}
+
+export function rotateAroundY(vector, angle) {
+  const cosine = Math.cos(angle), sine = Math.sin(angle);
+  return { x: vector.x * cosine + vector.z * sine, y: vector.y, z: -vector.x * sine + vector.z * cosine };
+}
+
+// A deliberate horizontal swipe advances exactly one of the four corners.
+export function arenaSwipeTarget(baseAngle, dx, dy) {
+  if (Math.abs(dx) < 36 || Math.abs(dx) <= Math.abs(dy) * 1.2) return baseAngle;
+  return baseAngle - Math.sign(dx) * Math.PI / 2;
+}
+
+export function launcherPosition(viewTop, targetY = CAMERA_TARGET_Y, margin = LAUNCHER_MARGIN, rotation = 0) {
   const y = .8;
   const offsetY = y - targetY;
   const xz = offsetY + (viewTop - margin) / Math.sqrt(2 / 3);
-  return { x: xz, y, z: xz };
+  return rotateAroundY({ x: xz, y, z: xz }, rotation);
 }
 
 // Place the opponent at the top centre, opposite the player's launcher.
-export function opponentLauncherPosition(viewTop, targetY = CAMERA_TARGET_Y, margin = LAUNCHER_MARGIN) {
+export function opponentLauncherPosition(viewTop, targetY = CAMERA_TARGET_Y, margin = LAUNCHER_MARGIN, rotation = 0) {
   const y = .8;
   const screenY = viewTop - margin;
   const midpoint = y - targetY - screenY / Math.sqrt(2 / 3);
-  return { x: midpoint, y, z: midpoint };
+  return rotateAroundY({ x: midpoint, y, z: midpoint }, rotation);
+}
+
+export function computerViewForTarget(viewTop, targetY, margin, currentAngle, target) {
+  const base = Math.round(currentAngle / (Math.PI / 2)) * Math.PI / 2;
+  let best = base, bestDistance = Infinity;
+  for (const step of [0, -1, 1, 2]) {
+    const angle = base + step * Math.PI / 2;
+    const origin = opponentLauncherPosition(viewTop, targetY, margin, angle);
+    const distance = Math.hypot(target.x - origin.x, target.z - origin.z);
+    if (distance < bestDistance - .25) { best = angle; bestDistance = distance; }
+  }
+  return best;
 }
