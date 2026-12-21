@@ -32,7 +32,7 @@ const worldPreload = {
   configureServer(server) { server.middlewares.use(encodedWorldHeaders); },
   configurePreviewServer(server) { server.middlewares.use(encodedWorldHeaders); },
   async transformIndexHtml(html, context) {
-    if (context.server || !context.filename.endsWith('index.html') || context.filename.includes('harbour')) return;
+    if (context.server || !context.filename.endsWith('index.html') || context.filename.includes('harbour') || context.filename.replaceAll('\\', '/').includes('/isometric/')) return;
     const asset = JSON.parse(await readFile('src/harbour/world-asset.json', 'utf8'));
     const lighting = JSON.parse(await readFile('src/harbour/prepared-lighting-asset.json', 'utf8'));
     const tags = [
@@ -43,14 +43,25 @@ const worldPreload = {
   },
 };
 
+// Match the production clean URL without passing through the portfolio entry.
+const isometricRoute = {
+  name: 'isometric-route',
+  configureServer(server) { server.middlewares.use(rewriteIsometric); },
+  configurePreviewServer(server) { server.middlewares.use(rewriteIsometric); },
+};
+function rewriteIsometric(req, res, next) {
+  req.url = req.url?.replace(/^\/isometric(?=\?|$)/, '/isometric/index.html');
+  next();
+}
+
 export default defineConfig({
-  plugins: [tailwindcss(),worldVersion,worldPreload],
+  plugins: [tailwindcss(),worldVersion,worldPreload,isometricRoute],
   worker: { format: 'es',plugins:()=>[worldVersion] },
   // Generated GLBs are published through the manifest. Restart Vite whenever
   // the generator introduces a new filename so its public-file index refreshes.
   server: { watch: { ignored: ['**/assets/blender/**', '**/assets/validation/**', '**/screenshots/**', '**/public/models/*.glb', '**/tools/blender/**'] } },
   build: { rollupOptions: {
-    input: { portfolio: 'index.html', harbour: 'harbour/index.html' },
+    input: { portfolio: 'index.html', harbour: 'harbour/index.html', isometric: 'isometric/index.html' },
     output: { manualChunks: { 'three-engine': ['three'], 'react-runtime': ['react','react-dom'] } },
   } },
 });
