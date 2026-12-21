@@ -34,14 +34,15 @@ export async function createFallingCubes(random = Math.random) {
     .setTranslation(0, -CLIFF_DEPTH / 2, 0).setFriction(.9).setRestitution(.05));
   const bodies = [];
   const halfCore = CUBE_SIZE / 2 - CUBE_RADIUS;
-  let launched = 0;
+  let initialLaunched = 0;
+  let queued = 0;
   const firstSide = Math.floor(random() * 4);
   let elapsed = 0;
   let accumulator = 0;
   let nextDrop = .18;
   let disposed = false;
 
-  function launch(viewTop) {
+  function launch(viewTop, colourful) {
     const angle = random() * 2 * Math.PI;
     const radius = 2.3 * Math.sqrt(random());
     let targetX = Math.cos(angle) * radius;
@@ -52,9 +53,9 @@ export async function createFallingCubes(random = Math.random) {
     let vz = Math.sin(heading) * speed;
     // Scatter a few launches toward different edges, letting collisions and
     // momentum determine whether they catch the rim or tumble over it.
-    const edgeLaunch = launched % 8 === 6;
+    const edgeLaunch = !colourful && initialLaunched % 8 === 6;
     if (edgeLaunch) {
-      const side = (firstSide + Math.floor(launched / 8)) % 4;
+      const side = (firstSide + Math.floor(initialLaunched / 8)) % 4;
       const outward = side * Math.PI / 2;
       const dx = Math.cos(outward);
       const dz = Math.sin(outward);
@@ -81,15 +82,23 @@ export async function createFallingCubes(random = Math.random) {
     // The collider has the same rounded corners and outer dimensions as the mesh.
     world.createCollider(RAPIER.ColliderDesc.roundCuboid(halfCore, halfCore, halfCore, CUBE_RADIUS)
       .setMass(1).setFriction(.9).setRestitution(.05), body);
+    body.userData = { hue: colourful ? random() : null };
     bodies.push(body);
-    launched++;
-    nextDrop += .115 + .055 * random();
+    if (colourful) queued--;
+    else initialLaunched++;
+    // A short interval lets consecutive drops enter separately, even during rapid tapping.
+    nextDrop = elapsed + .115 + .055 * random();
   }
 
   return {
     bodies,
+    addBlock() {
+      if (disposed) return false;
+      queued++;
+      return true;
+    },
     get active() {
-      return !disposed && (launched < CUBE_COUNT || bodies.some(body => !body.isSleeping()));
+      return !disposed && (queued > 0 || initialLaunched < CUBE_COUNT || bodies.some(body => !body.isSleeping()));
     },
     advance(delta, viewTop) {
       if (disposed) return false;
@@ -98,7 +107,7 @@ export async function createFallingCubes(random = Math.random) {
       while (accumulator >= STEP) {
         accumulator -= STEP;
         elapsed += STEP;
-        if (launched < CUBE_COUNT && elapsed >= nextDrop) launch(viewTop);
+        if (elapsed >= nextDrop && (queued > 0 || initialLaunched < CUBE_COUNT)) launch(viewTop, queued > 0);
         world.step();
         const offscreenY = -(viewTop + 8) / Math.sqrt(2 / 3) - 2;
         for (let index = bodies.length - 1; index >= 0; index--) {
@@ -114,6 +123,7 @@ export async function createFallingCubes(random = Math.random) {
     dispose() {
       if (disposed) return;
       disposed = true;
+      queued = 0;
       world.free();
       bodies.length = 0;
     },

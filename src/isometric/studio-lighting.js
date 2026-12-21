@@ -85,5 +85,11 @@ export function contactShadows(count, size, platformSize) {
       mesh.instanceMatrix.needsUpdate = true;
       opacity.needsUpdate = true;
     },
+    dispose() {
+      material.dispose();
+      geometry.dispose();
+      texture.dispose();
+      mesh.dispose();
+    },
   };
 }

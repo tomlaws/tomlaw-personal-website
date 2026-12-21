@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { contactShadows, studioEnvironment } from './studio-lighting.js';
-import { createFallingCubes, CUBE_COUNT, CUBE_SIZE, CUBE_RADIUS, PLATFORM_SIZE, CLIFF_DEPTH } from './physics.js';
+import { createFallingCubes, CUBE_SIZE, CUBE_RADIUS, PLATFORM_SIZE, CLIFF_DEPTH } from './physics.js';
 import './style.css';
 
 let canvas = document.getElementById('isometric');
@@ -52,18 +52,38 @@ function createScene() {
   scene.add(floor);
 
   const geometry = new RoundedBoxGeometry(CUBE_SIZE, CUBE_SIZE, CUBE_SIZE, 5, CUBE_RADIUS);
-  const material = new THREE.MeshPhysicalMaterial({ color: '#303030', roughness: .93, metalness: 0, specularIntensity: .08 });
-  const cubes = new THREE.InstancedMesh(geometry, material, CUBE_COUNT);
-  cubes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  cubes.castShadow = true;
-  cubes.receiveShadow = true;
-  cubes.frustumCulled = false;
-  cubes.count = 0;
-  scene.add(cubes);
-  const contacts = contactShadows(CUBE_COUNT, CUBE_SIZE, PLATFORM_SIZE);
-  scene.add(contacts.mesh);
+  const material = new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: .93, metalness: 0, specularIntensity: .08 });
   const transform = new THREE.Object3D();
+  const colour = new THREE.Color();
+  let capacity = Math.max(64, simulation.bodies.length);
+  let cubes;
+  let contacts;
+
+  function allocateBatches() {
+    if (cubes) {
+      scene.remove(cubes, contacts.mesh);
+      cubes.dispose();
+      contacts.dispose();
+    }
+    cubes = new THREE.InstancedMesh(geometry, material, capacity);
+    cubes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    cubes.setColorAt(0, colour.set('#303030'));
+    cubes.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    cubes.castShadow = true;
+    cubes.receiveShadow = true;
+    cubes.frustumCulled = false;
+    cubes.count = 0;
+    scene.add(cubes);
+    contacts = contactShadows(capacity, CUBE_SIZE, PLATFORM_SIZE);
+    scene.add(contacts.mesh);
+  }
+  allocateBatches();
+
   function sync() {
+    if (simulation.bodies.length > capacity) {
+      capacity = Math.max(capacity * 2, simulation.bodies.length);
+      allocateBatches();
+    }
     cubes.count = simulation.bodies.length;
     const positions = simulation.bodies.map((body, index) => {
       const position = body.translation();
@@ -71,9 +91,14 @@ function createScene() {
       transform.quaternion.copy(body.rotation());
       transform.updateMatrix();
       cubes.setMatrixAt(index, transform.matrix);
+      const hue = body.userData.hue;
+      if (hue === null) colour.set('#303030');
+      else colour.setHSL(hue, .72, .56, THREE.SRGBColorSpace);
+      cubes.setColorAt(index, colour);
       return position;
     });
     cubes.instanceMatrix.needsUpdate = true;
+    cubes.instanceColor.needsUpdate = true;
     contacts.update(positions);
   }
   return { scene, camera, key, sync };
@@ -144,6 +169,16 @@ function animate(timestamp) {
   if (!simulation.active) {
     renderer.setAnimationLoop(null);
     previousTime = undefined;
+  }
+}
+
+function addCube(event) {
+  if (event.button !== 0 || event.isPrimary === false || disposed) return;
+  const wasActive = simulation.active;
+  simulation.addBlock();
+  if (!wasActive && renderer && !document.hidden) {
+    previousTime = undefined;
+    renderer.setAnimationLoop(animate);
   }
 }
 
@@ -278,6 +313,7 @@ function dispose() {
   window.removeEventListener('pageshow', resume);
   window.removeEventListener('pagehide', onPageHide);
   window.removeEventListener('resize', resize);
+  document.removeEventListener(dropEvent, addCube, true);
   document.removeEventListener('visibilitychange', resume);
 }
 
@@ -310,6 +346,10 @@ function onPageHide(event) {
 }
 
 window.addEventListener('resize', resize);
+// Capture pointer releases directly, including Safari touches on the canvas.
+// Use a single event type to avoid adding two cubes for a synthesized click.
+const dropEvent = 'PointerEvent' in window ? 'pointerup' : 'click';
+document.addEventListener(dropEvent, addCube, { capture: true, passive: true });
 document.addEventListener('visibilitychange', resume);
 window.addEventListener('pageshow', resume);
 window.addEventListener('pagehide', onPageHide);
