@@ -314,6 +314,7 @@ async function checkContactMode(fire) {
     let shot;
     let indirect = false;
     let sawTransition = false;
+    let sawFireLink = false;
     const colourEvents = [];
     for (let i = 0; i < 1200 && world.active; i++) {
       world.advance(1 / 60, 7);
@@ -323,14 +324,19 @@ async function checkContactMode(fire) {
         sawTransition = true;
         assert.equal(first.userData.player, 'computer', 'Ownership remains unchanged while the new colour is still appearing');
         assert.ok(!colourEvents.some(event => event.body === first), 'No score event occurs before the colour finishes');
+        assert.equal(first.userData.spreadFrom, fire ? shot : null, 'Only fire remembers the contact that supplied its colour');
       }
-      if (second.userData.generation === 1 && !second.userData.contacts.has(shot)) indirect = true;
+      if (second.userData.generation === 1 && !second.userData.contacts.has(shot)) {
+        indirect = true;
+        if (second.userData.pendingWave?.fire && second.userData.spreadFrom === first) sawFireLink = true;
+      }
     }
     assert.equal(first.userData.generation, 1, 'Direct contact colours the first cube');
     assert.ok(sawTransition, 'The colour transition was observed before scoring');
     assert.equal(first.userData.player, 'human', 'A hit takes ownership from the opponent');
     assert.ok(colourEvents.some(event => event.body === first && event.previousPlayer === 'computer' && event.player === 'human' && event.shotId === world.shotId), 'Recolouring reports the previous and new owner');
     assert.equal(indirect, fire, fire ? 'Fire spreads through an indirect contact' : 'Ordinary colour does not spread indirectly');
+    assert.equal(sawFireLink, fire, 'The visual chain follows the actual indirect contact only for fire');
   } finally { world.dispose(); }
 }
 await checkContactMode(false);

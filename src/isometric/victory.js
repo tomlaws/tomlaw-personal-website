@@ -4,7 +4,7 @@ import { isArenaCube } from './physics.js';
 export const VICTORY_DURATION = 5.7;
 const SPREAD_END = 1.25;
 const FADE_DURATION = .35;
-const LAUNCH_AT = 1.9;
+export const VICTORY_LAUNCH_AT = 1.9;
 
 const clamp01 = value => Math.max(0, Math.min(1, value));
 const smooth = value => { const t = clamp01(value); return t * t * (3 - 2 * t); };
@@ -21,9 +21,9 @@ export function victoryColumn(time) {
 
 // Render-only trajectories keep the result and physics state unchanged.
 export function victoryCube(time, index, position) {
-  const age = Math.max(0, time - LAUNCH_AT);
+  const age = Math.max(0, time - VICTORY_LAUNCH_AT);
   // Once launched, cubes no longer follow the column as it retracts.
-  const column = victoryColumn(Math.min(time, LAUNCH_AT));
+  const column = victoryColumn(Math.min(time, VICTORY_LAUNCH_AT));
   const angle = index * 2.399963;
   const distance = Math.hypot(position.x, position.z);
   const dx = distance > .2 ? position.x / distance : Math.cos(angle);

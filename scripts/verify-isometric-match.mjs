@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chooseComputerShot, createRandomHands, createMatch, matchResult, MATCH_INTRO_MS, TURN_SECONDS, TURN_SETTLE_MS } from '../src/isometric/match.js';
+import { chooseComputerShot, createRandomHands, createMatch, matchResult, MATCH_INTRO_MS, MATCH_ROUNDS, STARTING_TOTAL_THRESHOLD, TURN_SECONDS, TURN_SETTLE_MS } from '../src/isometric/match.js';
 import { isNearWhiteColour, isValidColourRGB, usesDarkInk, VALID_COLOUR_COUNT } from '../src/isometric/game-ui.js';
 import { Color } from 'three';
 import { createVictorySpread, VICTORY_DURATION } from '../src/isometric/victory.js';
@@ -40,25 +40,37 @@ for (let seed = 0; seed < 200; seed++) {
   let value = seed;
   const random = () => ((value = Math.imul(value, 1664525) + 1013904223 | 0) >>> 0) / 4294967296;
   const { human, computer } = createRandomHands(random);
-  assert.equal(human.length, 6);
-  assert.equal(computer.length, 6);
+  assert.equal(human.length, MATCH_ROUNDS);
+  assert.equal(computer.length, MATCH_ROUNDS);
   assert.ok([...human, ...computer].every(cube => Number.isInteger(cube.number) && cube.number >= 1 && cube.number <= 6 && !cube.fire));
+  const total = hand => hand.reduce((sum, cube) => sum + cube.number, 0);
+  assert.ok(Math.abs(total(human) - total(computer)) <= STARTING_TOTAL_THRESHOLD, 'Every deal respects the four-point limit');
   if (sortedNumbers(human).join(',') !== sortedNumbers(computer).join(',')) differentHands++;
-  if (new Set(handNumbers(human)).size < 6) duplicateHands++;
+  if (new Set(handNumbers(human)).size < MATCH_ROUNDS) duplicateHands++;
 }
-assert.ok(differentHands > 190, 'The two hands are independently generated');
+assert.ok(differentHands > 190, 'Most balanced deals still have different hands');
 assert.ok(duplicateHands > 190, 'Random hands allow duplicate numbers');
-assert.deepEqual(handNumbers(createRandomHands(() => 0).human), [1,1,1,1,1,1]);
-assert.deepEqual(handNumbers(createRandomHands(() => .999).computer), [6,6,6,6,6,6]);
+assert.deepEqual(handNumbers(createRandomHands(() => 0).human), Array(MATCH_ROUNDS).fill(1));
+assert.deepEqual(handNumbers(createRandomHands(() => .999).computer), Array(MATCH_ROUNDS).fill(6));
+let hostileDraws = 0;
+const hostileRandom = () => Math.floor(hostileDraws++ / MATCH_ROUNDS) % 2 ? .999 : 0;
+const fallback = createRandomHands(hostileRandom);
+assert.equal(fallback.human.reduce((sum, cube) => sum + cube.number, 0), fallback.computer.reduce((sum, cube) => sum + cube.number, 0), 'A hostile random source still terminates with balanced hands');
+assert.notEqual(fallback.human[0], fallback.computer[0], 'Fallback hands do not share mutable cubes');
+const draws = [...Array(MATCH_ROUNDS).fill(1), ...Array(MATCH_ROUNDS).fill(6), ...Array(MATCH_ROUNDS * 2).fill(2)];
+let drawIndex = 0;
+const retried = createRandomHands(() => (draws[drawIndex++] - .5) / 6);
+assert.deepEqual(handNumbers(retried.human), Array(MATCH_ROUNDS).fill(2), 'An unbalanced first deal is redrawn');
+assert.deepEqual(handNumbers(retried.computer), Array(MATCH_ROUNDS).fill(2));
 
 const randomForHands = (human, computer) => {
-  const numbers = [...human, ...computer];
+  const numbers = [...human, ...Array(MATCH_ROUNDS - human.length).fill(1), ...computer, ...Array(MATCH_ROUNDS - computer.length).fill(1)];
   let index = 0;
   return () => index < numbers.length ? (numbers[index++] - .5) / 6 : .5;
 };
 const cases = [
-  { human: [1,1,1,1,1,5], computer: [1,1,1,1,1,1], coin: .9, first: 'human', byValue: true },
-  { human: [1,1,1,1,1,1], computer: [1,1,1,1,1,5], coin: 0, first: 'computer', byValue: true },
+  { human: [1,1,1,1,1,5], computer: [1,1,1,1,1,1], coin: .9, first: 'computer', byValue: true },
+  { human: [1,1,1,1,1,1], computer: [1,1,1,1,1,5], coin: 0, first: 'human', byValue: true },
   { human: [1,1,1,1,1,4], computer: [1,1,1,1,1,1], coin: .9, first: 'computer', byValue: false },
   { human: [1,1,1,1,1,1], computer: [1,1,1,1,1,4], coin: 0, first: 'human', byValue: false },
   { human: [1,2,3,4,5,6], computer: [2,2,3,3,5,6], coin: .9, first: 'computer', byValue: false },
@@ -69,8 +81,8 @@ for (const {human,computer,coin,first,byValue} of cases) {
   const match = createMatch({ simulation, humanColour: '#00aabb', computerColour: '#ff5522',
     random: randomForHands(human,computer), startingRandom: () => { draws++; return coin; },
     onChange() {}, onFinish() {}, onAutomaticThrow() {} });
-  assert.equal(match.state.player, first, 'The higher total starts at a difference of four or more; otherwise use the coin');
-  assert.deepEqual(handNumbers(match.state.humanHand), human, 'Initiative leaves the dealt hand intact');
+  assert.equal(match.state.player, first, 'The lower total starts at a difference of four; otherwise use the coin');
+  assert.deepEqual(handNumbers(match.state.humanHand), [...human, 1, 1], 'Initiative leaves the dealt hand intact');
   assert.equal(draws, byValue ? 0 : 1);
 }
 
@@ -93,7 +105,7 @@ for (const startingRandom of [() => 0, () => .5]) {
     setReadyColour(colour, player) { this.ready = { colour, player }; }, setReadyCube(number, fire) { this.cube = { number, fire }; },
     shotStatus(id) { return { contacted: this.shotIds.includes(id), landed: this.landed && this.shotIds.includes(id) }; },
     drainColourEvents() { return events.splice(0); } };
-  const humanNumbers = [1,2,2,4,6,6], computerNumbers = [1,3,3,4,5,5];
+  const humanNumbers = [1,1,1,2,2,4,6,6], computerNumbers = [1,1,1,3,3,4,5,5];
   game = createMatch({ simulation, humanColour: '#00aabb', computerColour: '#ff5522', startingRandom,
     random: randomForHands(humanNumbers, computerNumbers),
     onChange() {}, onFinish: result => { finish = result; }, onAutomaticThrow(player) {
@@ -119,7 +131,7 @@ for (const startingRandom of [() => 0, () => .5]) {
   assert.equal(game.state.phase, 'turn');
   assert.equal(game.state.deadline, now + TURN_SECONDS * 1000);
   assert.equal(game.state.computerAt, now + 1250);
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < (MATCH_ROUNDS - 1) * 2; i++) {
     const player = i % 2 ? second : first;
     assert.equal(game.state.player, player);
     assert.equal(game.state.round, Math.floor(i / 2) + 1);
@@ -140,7 +152,7 @@ for (const startingRandom of [() => 0, () => .5]) {
     now += TURN_SETTLE_MS;
     game.tick(now);
   }
-  assert.equal(game.state.round, 6);
+  assert.equal(game.state.round, MATCH_ROUNDS);
   assert.equal(game.state.finalRound, true);
   assert.equal(game.state.player, 'human', 'The final round waits for one human release');
   assert.equal(game.state.humanHand.length, 1);
@@ -167,7 +179,7 @@ for (const startingRandom of [() => 0, () => .5]) {
   game.tick(now + TURN_SETTLE_MS);
   assert.equal(game.state.phase, 'finished');
   assert.deepEqual(finish, { scores: {human:1, computer:1}, winner:null });
-  assert.equal(automatic.length, 11, 'Ten normal releases and one paired release');
+  assert.equal(automatic.length, (MATCH_ROUNDS - 1) * 2 + 1, 'All normal releases and one paired release occur');
   assert.deepEqual(dealt.human.sort((a,b)=>a-b), humanNumbers, 'Every independently dealt human cube is consumed once');
   assert.deepEqual(dealt.computer.sort((a,b)=>a-b), computerNumbers, 'Every independently dealt computer cube is consumed once');
 }

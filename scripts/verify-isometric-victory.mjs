@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { Color } from 'three';
+import RAPIER from '@dimforge/rapier3d-compat';
+import { createVictoryPhysics } from '../src/isometric/physics.js';
 import { matchResult } from '../src/isometric/match.js';
 import { createVictoryFireworks, createVictorySpread, victoryColumn, victoryCube, VICTORY_DURATION } from '../src/isometric/victory.js';
 
@@ -59,4 +61,17 @@ for (let index = 0; index < 6; index++) {
   assert.ok(victoryCube(4.2, index, initial).y > victoryColumn(4.2).top + 1, 'falling cubes clear the retracted column');
   assert.ok(victoryCube(VICTORY_DURATION, index, initial).y < initial.y, 'cubes fall before the result appears');
 }
-console.log('Isometric victory: colour spread, column spring and retraction, and independent cube trajectories passed.');
+await RAPIER.init();
+const rotation = { x: 0, y: 0, z: 0, w: 1 };
+const angularVelocity = { x: 0, y: 0, z: 0 };
+const celebration = createVictoryPhysics([
+  { handle: 1, position: { x: -.8, y: 4, z: 0 }, rotation, angularVelocity, velocity: { x: 3, y: 0, z: 0 } },
+  { handle: 2, position: { x: .8, y: 4, z: 0 }, rotation, angularVelocity, velocity: { x: -3, y: 0, z: 0 } },
+]);
+for (let frame = 0; frame < 60; frame++) celebration.advance(1 / 60);
+const left = celebration.get(1), right = celebration.get(2);
+assert.ok(left.x < -.8 && right.x > .8, 'Celebration cubes collide and rebound rather than passing through');
+assert.ok(left.y < 4 && right.y < 4, 'Celebration cubes still fall under gravity');
+assert.equal(celebration.get(3), null, 'Only celebration cubes are included');
+celebration.dispose();
+console.log('Isometric victory: colour spread, column retraction, collision and falling celebration cubes passed.');

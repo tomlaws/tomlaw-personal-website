@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createRandomHands, createMatch, draggedHandPosition, handOffset, movingHandOffset, nearestHandIndex, MATCH_INTRO_MS, TURN_SECONDS, TURN_SETTLE_MS } from '../src/isometric/match.js';
+import { createRandomHands, createMatch, draggedHandPosition, handOffset, handSpacingForViewport, movingHandOffset, nearestHandIndex, MATCH_INTRO_MS, MATCH_ROUNDS, TURN_SECONDS, TURN_SETTLE_MS } from '../src/isometric/match.js';
 import { shiftHandSelection } from '../src/isometric/game-ui.js';
 
 assert.equal(shiftHandSelection(0, -1, 6), 0, 'scrolling past the start stops at the first cube');
@@ -15,10 +15,15 @@ assert.equal(nearestHandIndex(2.49, 6), 2, 'release snaps to the nearest cube');
 assert.equal(nearestHandIndex(2.51, 6), 3, 'release snaps to the next cube past the midpoint');
 assert.equal(nearestHandIndex(-.8, 6), 0, 'snapping stops at the first cube');
 assert.equal(nearestHandIndex(6.8, 6), 5, 'snapping stops at the last cube');
+assert.equal(handSpacingForViewport(390, .03), (390 - 55) / 6, 'Phone spacing remains unchanged');
+for (const [width, units] of [[1280, 13.8 / 900], [1920, 13.8 / 1080], [2560, 13.8 / 1440]]) {
+  assert.ok(handSpacingForViewport(width, units) >= Math.SQRT2 * .85 / units + 10 - 1e-9,
+    'Desktop cubes have a visible gap even at their widest projected orientation');
+}
 assert.equal(draggedHandPosition(0, 100, 50, 6), 0, 'dragging cannot pass the first cube');
 assert.equal(draggedHandPosition(5, -100, 50, 6), 5, 'dragging cannot pass the last cube');
 
-for (let count = 1; count <= 6; count++) for (let selected = 0; selected < count; selected++) {
+for (let count = 1; count <= MATCH_ROUNDS; count++) for (let selected = 0; selected < count; selected++) {
   const offsets = Array.from({ length: count }, (_, index) => handOffset(index, selected, count));
   assert.equal(offsets[selected], 0, 'the selected cube stays centred');
   assert.equal(new Set(offsets).size, count, 'each remaining cube has a separate position');
@@ -39,17 +44,17 @@ const tick = elapsed => game.tick(MATCH_INTRO_MS + elapsed);
 tick(0);
 assert.deepEqual(game.state.humanHand, expected.human, 'the complete human hand is visible at the first turn');
 assert.equal(game.selectCube(-1), false);
-assert.equal(game.selectCube(6), false);
+assert.equal(game.selectCube(MATCH_ROUNDS), false);
 const chosen = expected.human[4];
 assert.equal(game.selectCube(4), true);
 assert.deepEqual(simulation.ready, chosen, 'selecting a cube changes the ready projectile');
-assert.equal(game.state.humanHand.length, 6, 'selection alone never consumes a cube');
+assert.equal(game.state.humanHand.length, MATCH_ROUNDS, 'selection alone never consumes a cube');
 const timeout = TURN_SECONDS * 1000;
 tick(timeout - 1);
 assert.equal(game.state.phase, 'turn', 'The player retains the full fifteen-second turn');
 tick(timeout);
 assert.deepEqual(automaticCube, chosen, 'a timeout throws the selected cube');
-assert.equal(game.state.humanHand.length, 5, 'the chosen cube is consumed exactly once on submission');
+assert.equal(game.state.humanHand.length, MATCH_ROUNDS - 1, 'the chosen cube is consumed exactly once on submission');
 assert.deepEqual(game.state.humanHand, expected.human.filter((_, index) => index !== 4));
 assert.equal(game.selectCube(0), false, 'selection is locked while the throw settles');
 assert.equal(game.submit(), false, 'a second submission cannot consume another cube');
@@ -65,6 +70,6 @@ simulation.active = false;
 tick(computerStart + 1251);
 tick(computerStart + 1251 + TURN_SETTLE_MS);
 assert.equal(game.state.player, 'human');
-assert.equal(game.state.humanHand.length, 5, 'unthrown cubes carry over to the next turn');
+assert.equal(game.state.humanHand.length, MATCH_ROUNDS - 1, 'unthrown cubes carry over to the next turn');
 assert.deepEqual(simulation.ready, game.state.humanHand[game.state.selectedIndex], 'the remaining selected cube is ready on the next turn');
 console.log('Isometric hand: selection, timeout, consumption, computer turn and carryover passed.');

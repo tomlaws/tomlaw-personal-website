@@ -2,12 +2,13 @@ import * as THREE from 'three/webgpu';
 import { attribute, bumpMap, float, mix, normalView, normalWorld, positionWorld, smoothstep, texture, uniform, uv, vec2, vec3 } from 'three/tsl';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { contactShadows, studioEnvironment } from './studio-lighting.js';
-import { createFallingCubes, isArenaCube, CUBE_SIZE, CUBE_RADIUS, PLATFORM_SIZE, PLATFORM_RADIUS, CLIFF_DEPTH } from './physics.js';
+import { createFallingCubes, createVictoryPhysics, isArenaCube, CUBE_SIZE, CUBE_RADIUS, PLATFORM_SIZE, PLATFORM_RADIUS, CLIFF_DEPTH } from './physics.js';
 import { AIM_REACH_MULTIPLIER, CAMERA_TARGET_Y, aimedThrow, arenaSwipeTarget, ballisticVelocity, cameraDistance, classifyLauncherGesture, computerViewForTarget, countdownShake, launcherMarginForViewport, playerLauncherMarginForViewport, launcherPosition, opponentLauncherPosition, opponentThrowVelocity, recordDragMotion, rotateAroundY } from './throw-gesture.js';
 import { createGameUI } from './game-ui.js';
 import { createTakeoverEffects } from './takeover-effects.js';
-import { createMatch, draggedHandPosition, movingHandOffset, nearestHandIndex, TURN_SECONDS } from './match.js';
-import { createVictoryFireworks, createVictorySpread, victoryColumn, victoryCube, VICTORY_DURATION } from './victory.js';
+import { createFireSpreadEffects } from './fire-spread-effects.js';
+import { createMatch, draggedHandPosition, handSpacingForViewport, MATCH_ROUNDS, movingHandOffset, nearestHandIndex, TURN_SECONDS } from './match.js';
+import { createVictoryFireworks, createVictorySpread, victoryColumn, victoryCube, VICTORY_DURATION, VICTORY_LAUNCH_AT } from './victory.js';
 import fredokaUrl from '@fontsource/fredoka/files/fredoka-latin-700-normal.woff2?url';
 import './style.css';
 
@@ -142,7 +143,7 @@ function createScene() {
     scene.add(mesh);
     return { mesh, number, brightness };
   }
-  const handPreviews = Array.from({ length: 6 }, () => createPreview(handColour));
+  const handPreviews = Array.from({ length: MATCH_ROUNDS }, () => createPreview(handColour));
   const opponentPreview = createPreview(opponentPreviewColour);
   // A rounded, view-dependent rim and a few embers mark the spreading cube.
   const glowMaterial = new THREE.MeshBasicNodeMaterial({ color: '#ffffff', transparent: true,
@@ -159,6 +160,7 @@ function createScene() {
   emberContext.fillRect(0, 0, 32, 32);
   const emberTexture = new THREE.CanvasTexture(emberCanvas);
   emberTexture.colorSpace = THREE.SRGBColorSpace;
+  const fireSpreadEffects = createFireSpreadEffects(scene, emberTexture);
   const emberMaterial = new THREE.SpriteMaterial({ map: emberTexture, transparent: true,
     depthWrite: false, blending: THREE.AdditiveBlending });
   const haloCanvas = document.createElement('canvas');
@@ -327,8 +329,8 @@ function createScene() {
     const glassEntries = [];
     function paintCube(body, position, celebration, fill, index) {
       transform.position.copy(position);
-      transform.quaternion.copy(body.rotation());
-      if (celebration) transform.rotateOnAxis(celebrationAxis, position.spin);
+      transform.quaternion.copy(position.rotation ?? body.rotation());
+      if (celebration && !position.rotation) transform.rotateOnAxis(celebrationAxis, position.spin);
       transform.updateMatrix();
       const batch = fill < 1 ? glassCubes : cubes;
       batch.setMatrixAt(index, transform.matrix);
@@ -349,7 +351,7 @@ function createScene() {
     }
     const positions = simulation.bodies.map(body => {
       const celebration = victory?.positions.get(body.handle);
-      const position = celebration ? victoryCube(victory.elapsed, celebration.index, celebration.position) : body.translation();
+      const position = celebration ? victory.motion?.get(body.handle) ?? victoryCube(victory.elapsed, celebration.index, celebration.position) : body.translation();
       const state = body.userData;
       // Use the same easing as the existing colour wave, including victory.
       const fill = state.player !== null ? 1 : victorySpread ? victorySpread.progressFor(body) : THREE.MathUtils.smoothstep(state.pendingWave?.player ? state.progress : 0, 0, 1);
@@ -419,7 +421,7 @@ function createScene() {
         return target;
       });
       for (let index = hand.length; index < handPreviews.length; index++) handPreviews[index].mesh.visible = false;
-      if (showHand) ui.positionHand(targets, Math.min(48, step * .8), step);
+      if (showHand) ui.positionHand(targets, Math.min(step * .8, Math.max(48, .7 * Math.SQRT2 / pixelsToWorld)), step);
     } else {
       for (const preview of handPreviews) preview.mesh.visible = false;
     }
@@ -442,9 +444,12 @@ function createScene() {
       if (rewardingComputer) rewardTarget = screenPosition(opponentPreview.mesh.position);
     }
     ui.positionRewardEmber(rewardTarget, emberProgress);
+    fireSpreadEffects.update(simulation.bodies, camera, reducedMotion || Boolean(victory));
     const burning = new Set();
     for (const body of simulation.bodies) {
-      if (victory || !body.userData.ownWave?.fire || body.userData.ownWave.remaining <= 0) continue;
+      const state = body.userData;
+      const spreading = state.pendingWave?.fire && state.progress < 1;
+      if (victory || (!spreading && (!state.ownWave?.fire || state.ownWave.remaining <= 0))) continue;
       burning.add(body.handle);
       let flame = bodyFlames.get(body.handle);
       if (!flame) {
@@ -452,7 +457,7 @@ function createScene() {
         bodyFlames.set(body.handle, flame);
         scene.add(flame);
       }
-      updateFlame(flame, body.translation(), body.rotation(), time, body.userData.colour);
+      updateFlame(flame, body.translation(), body.rotation(), time, spreading ? state.targetColour : state.colour);
     }
     for (const [handle, flame] of bodyFlames) {
       if (!burning.has(handle)) {
@@ -606,7 +611,23 @@ function animate(timestamp) {
   }
   let completedVictory;
   if (victory && !victory.finished) {
+    const previousElapsed = victory.elapsed;
     victory.elapsed = Math.min(VICTORY_DURATION, victory.elapsed + Math.max(0, Math.min(delta, .1)));
+    if (!victory.motion && victory.elapsed >= VICTORY_LAUNCH_AT) {
+      const entries = Array.from(victory.positions, ([handle, entry]) => {
+        const position = victoryCube(VICTORY_LAUNCH_AT, entry.index, entry.position);
+        const distance = Math.hypot(entry.position.x, entry.position.z);
+        const angle = entry.index * 2.399963;
+        const dx = distance > .2 ? entry.position.x / distance : Math.cos(angle);
+        const dz = distance > .2 ? entry.position.z / distance : Math.sin(angle);
+        const speed = 2.1 + (entry.index % 5) * .25;
+        return { handle, position, rotation: entry.rotation,
+          velocity: { x: dx * speed, y: 5.8 + (entry.index % 6) * .35, z: dz * speed },
+          angularVelocity: { x: 1.4 + entry.index % 3, y: .6 + (entry.index % 4) * .4, z: 1.2 + (entry.index % 5) * .3 } };
+      });
+      victory.motion = createVictoryPhysics(entries);
+    }
+    victory.motion?.advance(Math.max(0, victory.elapsed - Math.max(previousElapsed, VICTORY_LAUNCH_AT)));
     victorySpread.update(victory.elapsed);
     victory.fireworks.update(victory.elapsed);
     needsRender = true;
@@ -634,7 +655,7 @@ function launcherUnitsPerPixel() {
 }
 
 function handSpacing() {
-  return Math.min(78, Math.max(38, (canvas.clientWidth - 55) / 6));
+  return handSpacingForViewport(canvas.clientWidth, launcherUnitsPerPixel());
 }
 
 function screenPosition(position) {
@@ -857,7 +878,8 @@ function startMatch(humanColour) {
       }
       const positions = new Map(simulation.bodies.filter(isArenaCube).map((body, index) => {
         const { x, y, z } = body.translation();
-        return [body.handle, { position: { x, y, z }, index }];
+        const rotation = body.rotation();
+        return [body.handle, { position: { x, y, z }, rotation: { x: rotation.x, y: rotation.y, z: rotation.z, w: rotation.w }, index }];
       }));
       victory = { result, elapsed: 0, positions, finished: false,
         fireworks: createVictoryFireworks(canvas, winner ? colour : [playerColours.human, playerColours.computer]) };
@@ -1013,6 +1035,7 @@ function dispose() {
   disposed = true;
   renderer?.setAnimationLoop(null);
   victory?.fireworks.dispose();
+  victory?.motion?.dispose();
   victory = undefined;
   victorySpread = undefined;
   simulation.dispose();

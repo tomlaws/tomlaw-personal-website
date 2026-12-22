@@ -15,6 +15,41 @@ const COLOUR_DURATION = .85;
 const NEUTRAL_COLOUR = new Color('#46535b');
 let initialization;
 
+// A separate world lets the celebration collide without changing match bodies
+// or their final ownership. The normal game has already initialized Rapier.
+export function createVictoryPhysics(entries) {
+  const world = new RAPIER.World({ x: 0, y: -5.2, z: 0 });
+  world.timestep = STEP;
+  world.numSolverIterations = 8;
+  const bodies = new Map();
+  const halfCore = CUBE_SIZE / 2 - CUBE_RADIUS;
+  for (const entry of entries) {
+    const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
+      .setTranslation(entry.position.x, entry.position.y, entry.position.z)
+      .setRotation(entry.rotation)
+      .setLinvel(entry.velocity.x, entry.velocity.y, entry.velocity.z)
+      .setAngvel(entry.angularVelocity)
+      .setAngularDamping(.35).setCanSleep(false).setCcdEnabled(true));
+    world.createCollider(RAPIER.ColliderDesc.roundCuboid(halfCore, halfCore, halfCore, CUBE_RADIUS)
+      .setMass(1).setFriction(.35).setRestitution(.65), body);
+    bodies.set(entry.handle, body);
+  }
+  let accumulator = 0;
+  return {
+    advance(delta) {
+      accumulator += Math.max(0, delta);
+      while (accumulator >= STEP) { world.step(); accumulator -= STEP; }
+    },
+    get(handle) {
+      const body = bodies.get(handle);
+      if (!body) return null;
+      const position = body.translation();
+      return { x: position.x, y: position.y, z: position.z, rotation: body.rotation() };
+    },
+    dispose() { world.free(); },
+  };
+}
+
 export function isArenaCube(body) {
   const p = body.translation();
   return body.userData.landed !== false && p.y >= -.15 &&
@@ -97,6 +132,7 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
       shotId,
       landed: generation === 0,
       pendingWave: null,
+      spreadFrom: null,
       number,
       wave,
       ownWave: wave,
@@ -182,6 +218,7 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
       if (state.progress >= 1 && state.pendingWave) {
         const wave = state.pendingWave;
         state.pendingWave = null;
+        state.spreadFrom = null;
         wave.completed++;
         if (wave.owner.userData.ownWave === wave) wave.owner.userData.number = wave.total - wave.completed;
         if (wave.player !== null) {
@@ -193,11 +230,14 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
     }
     for (const body of bodies) {
       const state = body.userData;
-      let source;
+      let source, sourceBody;
       for (const neighbour of state.contacts) {
         const donor = neighbour.userData;
         if (donor.wave?.remaining > 0 && (donor.wave.fire || donor.wave.owner === neighbour) &&
-            donor.generation > (source?.generation ?? state.generation) && donor.progress >= .5) source = donor;
+            donor.generation > (source?.generation ?? state.generation) && donor.progress >= .5) {
+          source = donor;
+          sourceBody = neighbour;
+        }
       }
       if (!source) continue;
       if (source.wave.player !== null && state.player === source.wave.player) {
@@ -215,6 +255,7 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
       state.targetColour = source.targetColour;
       state.generation = source.generation;
       state.pendingWave = source.wave;
+      state.spreadFrom = source.wave.fire ? sourceBody : null;
       // Each throw shares one finite budget across every cube in its colour wave.
       state.wave = source.wave;
       state.wave.remaining--;
