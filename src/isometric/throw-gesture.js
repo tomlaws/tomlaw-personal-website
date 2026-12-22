@@ -112,18 +112,18 @@ export function opponentThrowVelocity(origin, target) {
 }
 // Intersect the bottom-centre viewing ray with the horizontal launcher plane.
 // The cube occupies the same screen position as the viewport changes.
-export function launcherMarginForViewport(viewTop, height, compact = false) {
+export function launcherMarginForViewport(viewTop, height, compact = false, safeInset = 0) {
   const cubeHalfPixels = Math.sqrt(2 / 3) * height / (2 * viewTop);
-  const safeTopPixels = (compact ? 128 : 150) + cubeHalfPixels + 8;
+  const safeTopPixels = (compact ? 128 : 150) + cubeHalfPixels + 8 + safeInset;
   return Math.min(viewTop * .82, Math.max(LAUNCHER_MARGIN, 2 * viewTop * safeTopPixels / height));
 }
 
 // The player has no header beneath the launcher. On phones, put the cube
 // nearer the bottom while leaving room for the home indicator and touch input.
-export function playerLauncherMarginForViewport(viewTop, height, compact = false) {
-  if (!compact) return launcherMarginForViewport(viewTop, height, false);
+export function playerLauncherMarginForViewport(viewTop, height, compact = false, safeInset = 0) {
+  if (!compact) return launcherMarginForViewport(viewTop, height, false, safeInset);
   const cubeHalfPixels = Math.sqrt(2 / 3) * height / (2 * viewTop);
-  const safeBottomPixels = 48 + cubeHalfPixels + 8;
+  const safeBottomPixels = 48 + cubeHalfPixels + 8 + safeInset;
   return Math.min(viewTop * .82, Math.max(LAUNCHER_MARGIN, 2 * viewTop * safeBottomPixels / height));
 }
 

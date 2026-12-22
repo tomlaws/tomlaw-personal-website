@@ -503,8 +503,11 @@ function fitViewport(activeRenderer) {
   // legible and easier to target without changing their physical dimensions.
   const worldWidth = width <= 600 ? PLATFORM_SIZE * Math.SQRT2 / .94 : 15.5;
   viewTop = Math.max(13.8, worldWidth / aspect) / 2;
-  launchMargin = launcherMarginForViewport(viewTop, height, width <= 600);
-  playerLaunchMargin = playerLauncherMarginForViewport(viewTop, height, width <= 600);
+  const safeArea = getComputedStyle(document.documentElement);
+  const safeTop = Math.max(0, parseFloat(safeArea.getPropertyValue('--safe-top')) || 0);
+  const safeBottom = Math.max(0, parseFloat(safeArea.getPropertyValue('--safe-bottom')) || 0);
+  launchMargin = launcherMarginForViewport(viewTop, height, width <= 600, safeTop);
+  playerLaunchMargin = playerLauncherMarginForViewport(viewTop, height, width <= 600, safeBottom);
   columnFadeStart.value = -viewTop * .35;
   columnFadeEnd.value = -viewTop * 1.05;
   const distance = cameraDistance(viewTop);
@@ -1022,6 +1025,8 @@ function dispose() {
   window.removeEventListener('pageshow', resume);
   window.removeEventListener('pagehide', onPageHide);
   window.removeEventListener('resize', resize);
+  window.visualViewport?.removeEventListener('resize', resize);
+  viewportObserver.disconnect();
   document.removeEventListener('pointerdown', beginDrag, true);
   document.removeEventListener('pointermove', moveDrag, true);
   document.removeEventListener('pointerup', endDrag, true);
@@ -1060,6 +1065,9 @@ function onPageHide(event) {
 }
 
 window.addEventListener('resize', resize);
+window.visualViewport?.addEventListener('resize', resize);
+const viewportObserver = new ResizeObserver(resize);
+viewportObserver.observe(document.body);
 const pointerOptions = { capture: true, passive: true };
 document.addEventListener('pointerdown', beginDrag, pointerOptions);
 document.addEventListener('pointermove', moveDrag, pointerOptions);

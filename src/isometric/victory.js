@@ -96,7 +96,7 @@ export function createVictoryFireworks(before, colour) {
   ];
   let width = 0, height = 0;
   function resize() {
-    const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight);
+    const w = Math.max(1, canvas.clientWidth || window.innerWidth), h = Math.max(1, canvas.clientHeight || window.innerHeight);
     if (w === width && h === height) return;
     width = w; height = h;
     const ratio = Math.min(window.devicePixelRatio || 1, 1.5, Math.sqrt(2_000_000 / (w * h)));

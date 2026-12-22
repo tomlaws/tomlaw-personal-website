@@ -125,6 +125,13 @@ for (const [width, height] of [[320, 568], [360, 640], [390, 844], [430, 932]]) 
   assert.ok(opponentFromTop - halfCube >= 128, 'the opponent still clears the scoreboard');
 }
 assert.equal(playerLauncherMarginForViewport(10, 800, false), launcherMarginForViewport(10, 800, false), 'desktop launcher placement stays unchanged');
+const safeAreaHeight = 932, safeAreaTop = 62, safeAreaBottom = 34;
+const safeAreaViewTop = Math.max(13.8, (7.6 * Math.SQRT2 / .94) / (430 / safeAreaHeight)) / 2;
+const safeAreaCubeHalf = Math.sqrt(2 / 3) * safeAreaHeight / (2 * safeAreaViewTop);
+const safeAreaPlayerPixels = safeAreaHeight * playerLauncherMarginForViewport(safeAreaViewTop, safeAreaHeight, true, safeAreaBottom) / (2 * safeAreaViewTop);
+const safeAreaOpponentPixels = safeAreaHeight * launcherMarginForViewport(safeAreaViewTop, safeAreaHeight, true, safeAreaTop) / (2 * safeAreaViewTop);
+assert.ok(safeAreaPlayerPixels - safeAreaCubeHalf >= 48 + safeAreaBottom - 1e-9, 'the player launcher clears the bottom safe area');
+assert.ok(safeAreaOpponentPixels - safeAreaCubeHalf >= 128 + safeAreaTop - 1e-9, 'the opponent launcher clears the inset scoreboard');
 
 let seed = 3;
 const random = () => ((seed = Math.imul(seed, 1664525) + 1013904223 | 0) >>> 0) / 4294967296;

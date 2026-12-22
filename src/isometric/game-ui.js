@@ -45,7 +45,7 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
       <div class="turn-status"><small class="round-label" id="round-label">ROUND 1 / 6</small><span id="turn-label">YOUR TURN</span><strong id="timer">${TURN_SECONDS}<span>s</span></strong></div>
       <div class="player-card opponent" id="computer-card"><strong id="computer-score">0</strong><span class="player-name">COMPUTER<small id="computer-hex"></small></span><span class="player-dot" id="computer-dot"></span></div>
     </section>
-    <div class="starting-hands" id="starting-hands" aria-live="polite" hidden><div class="starting-hands-card"><div class="starting-arena"><strong id="starting-arena-count"></strong><span>CUBES IN ARENA</span></div><small>HAND TOTALS</small><div class="starting-totals"><span>YOU <b id="starting-human-total"></b></span><span>COMPUTER <b id="starting-computer-total"></b></span></div><strong id="starting-order"></strong></div></div>
+    <div class="match-start" id="match-start" role="status" style="--intro-duration:${MATCH_INTRO_MS}ms" hidden><strong>START</strong></div>
     <div class="shot-feedback" id="shot-feedback" aria-live="polite">
       <div class="gain" id="gain"></div>
       <div class="shot-bonuses"><span class="shot-bonus takeover-bonus" id="takeover-bonus" hidden><span aria-hidden="true">✦</span> TAKEOVER! <b hidden></b></span><span class="shot-bonus knockout-bonus" id="knockout-bonus" hidden><span aria-hidden="true">↘</span> KNOCKOUT! <b hidden></b></span><span class="shot-bonus big-hit-bonus" id="big-hit-bonus" hidden><span aria-hidden="true">✶</span> BIG HIT!</span><span class="shot-bonus spread-bonus" id="full-spread-bonus" hidden><span aria-hidden="true">✦</span> FULL SPREAD!</span><span class="shot-bonus landing-bonus" id="landing-bonus" hidden><span aria-hidden="true">◆</span> LANDED! <b>+1</b></span></div>
@@ -301,21 +301,11 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
       root.style.setProperty('--computer-colour', computer);
     },
     update(state) {
-      const { phase, player, round, remaining, scores, humanHand, selectedIndex, finalRound, computerFeedback, reward, startingOrder, startingArenaCount } = state;
+      const { phase, player, round, remaining, scores, humanHand, selectedIndex, finalRound, computerFeedback, reward } = state;
       const humanTurn = phase === 'turn' && player === 'human';
       get('cube-hand').hidden = !humanTurn;
       updateHand(humanHand, selectedIndex, humanTurn);
-      const opening = phase === 'intro';
-      const starting = get('starting-hands');
-      if (opening && starting.hidden) {
-        get('starting-arena-count').textContent = startingArenaCount;
-        get('starting-human-total').textContent = startingOrder.totals.human;
-        get('starting-computer-total').textContent = startingOrder.totals.computer;
-        get('starting-order').textContent = `${startingOrder.player === 'human' ? 'YOU START' : 'COMPUTER STARTS'} · ${startingOrder.byValue ? 'HIGHER TOTAL' : 'RANDOM DRAW'}`;
-        starting.style.setProperty('--starting-colour', playerColours[startingOrder.player]);
-        starting.style.setProperty('--intro-duration', `${MATCH_INTRO_MS}ms`);
-      }
-      starting.hidden = !opening;
+      get('match-start').hidden = phase !== 'intro';
       get('round-label').textContent = `ROUND ${Math.min(round, 6)} / 6`;
       get('human-card').classList.toggle('active', humanTurn);
       get('computer-card').classList.toggle('active', phase === 'turn' && (player === 'computer' || finalRound));

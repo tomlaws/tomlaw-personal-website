@@ -70,9 +70,6 @@ for (const {human,computer,coin,first,byValue} of cases) {
     random: randomForHands(human,computer), startingRandom: () => { draws++; return coin; },
     onChange() {}, onFinish() {}, onAutomaticThrow() {} });
   assert.equal(match.state.player, first, 'The higher total starts at a difference of four or more; otherwise use the coin');
-  assert.deepEqual(match.state.startingOrder, { player: first, byValue, totals: {
-    human: human.reduce((sum,n)=>sum+n,0), computer: computer.reduce((sum,n)=>sum+n,0),
-  }});
   assert.deepEqual(handNumbers(match.state.humanHand), human, 'Initiative leaves the dealt hand intact');
   assert.equal(draws, byValue ? 0 : 1);
 }
@@ -108,14 +105,12 @@ for (const startingRandom of [() => 0, () => .5]) {
     } });
   game.tick(0);
   assert.equal(game.state.phase, 'preparing');
-  assert.equal(game.state.startingArenaCount, null, 'The initial count waits until the pile settles');
   simulation.active = false;
   game.tick(100);
   assert.deepEqual(game.state.scores, {human:1, computer:1}, 'Scores track visible ownership');
   assert.equal(game.state.phase, 'intro');
-  assert.equal(game.state.startingArenaCount, 3, 'The banner counts neutral and owned cubes still in the arena');
-  assert.equal(game.state.deadline, 0, 'The opening banner does not consume turn time');
-  assert.equal(game.submit(), false, 'Players cannot throw during the ready banner');
+  assert.equal(game.state.deadline, 0, 'The start animation does not consume turn time');
+  assert.equal(game.submit(), false, 'Players cannot throw during the start animation');
   game.tick(100 + MATCH_INTRO_MS - 1);
   assert.equal(game.state.phase, 'intro');
   assert.equal(automatic.length, 0);

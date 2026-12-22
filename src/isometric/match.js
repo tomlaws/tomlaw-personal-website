@@ -1,7 +1,7 @@
 import { isArenaCube, isFallingAway, PLATFORM_SIZE } from './physics.js';
 
 export const TURN_SECONDS = 15;
-export const MATCH_INTRO_MS = 2000;
+export const MATCH_INTRO_MS = 1200;
 export const TURN_SETTLE_MS = 550;
 export const FIRE_REWARD_MS = 950;
 const BIG_HIT_THRESHOLD = 4;
@@ -114,14 +114,12 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
   const colours = { human: humanColour, computer: computerColour };
   const decks = createRandomHands(random);
   const total = hand => hand.reduce((sum, cube) => sum + cube.number, 0);
-  const totals = { human: total(decks.human), computer: total(decks.computer) };
-  const difference = totals.human - totals.computer;
+  const difference = total(decks.human) - total(decks.computer);
   const byValue = Math.abs(difference) >= STARTING_TOTAL_THRESHOLD;
   const firstPlayer = (byValue ? difference > 0 : startingRandom() < .5) ? 'human' : 'computer';
   const state = { phase: 'preparing', player: firstPlayer, round: 1, remaining: TURN_SECONDS,
     scores: { human: 0, computer: 0 }, deadline: 0, computerAt: 0,
     humanHand: decks.human, selectedIndex: 2, ...emptyFeedback(),
-    startingOrder: { player: firstPlayer, totals, byValue }, startingArenaCount: null,
     finalRound: false, computerTarget: null, computerCube: null, computerFeedback: null, winner: null };
   let readyIndex = 0;
   let finished = false;
@@ -242,7 +240,6 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
         updateKnockouts(now, settled);
       }
       if (state.phase === 'preparing' && settled) {
-        state.startingArenaCount = simulation.bodies.filter(isArenaCube).length;
         state.phase = 'intro';
         introUntil = now + MATCH_INTRO_MS;
       } else if (state.phase === 'intro' && now >= introUntil) startTurn(now);
