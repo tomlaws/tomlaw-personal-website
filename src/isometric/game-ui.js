@@ -4,6 +4,7 @@ import { createTurnCue } from './turn-cue.js';
 import { createCountdownBorder } from './countdown-border.js';
 import { clipAimPaths } from './aim-path.js';
 import { createHudMotion } from './hud-motion.js';
+import { flySpark } from './spark-flight.js';
 
 // Exact count of valid 24-bit hex colours; verified against the rules below.
 export const VALID_COLOUR_COUNT = 15_541_658;
@@ -45,7 +46,7 @@ export function updateCelebrationHud(root, finished) {
   if (!finished) return;
   root.querySelector('#aim-guide').setAttribute('hidden', '');
   root.querySelector('#reward-ember').hidden = true;
-  root.querySelectorAll('.fall-cue').forEach(cue => cue.remove());
+  root.querySelectorAll('.fall-cue, .spark-flight').forEach(cue => cue.remove());
 }
 
 export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
@@ -58,7 +59,7 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
       <div class="turn-status"><small class="round-label">ROUND</small><strong id="round-number">1</strong></div>
       <div class="player-group opponent"><div class="player-card opponent" id="computer-card"><strong id="computer-score">0</strong><span class="player-name">COMPUTER<small id="computer-hex"></small></span><span class="player-dot" id="computer-dot"></span><span class="screen-reader-only" id="computer-time" role="timer"></span><svg class="countdown-border" id="computer-countdown" aria-hidden="true" hidden><rect width="100%" height="100%" rx="16" pathLength="100" /></svg></div><div class="fire-progress" id="computer-fire-progress" role="progressbar" aria-label="Computer progress to a fire cube" aria-valuemin="0" aria-valuemax="${FIRE_COLOUR_THRESHOLD}" aria-valuenow="0"><div class="fire-progress-pips" id="computer-fire-pips" aria-hidden="true">${'<i></i>'.repeat(FIRE_COLOUR_THRESHOLD)}</div></div></div>
     </section>
-    <div class="match-start" id="match-start" role="status" style="--intro-duration:${MATCH_INTRO_MS}ms" hidden><strong>START</strong></div>
+    <div class="turn-cue" id="match-start" role="status" style="--turn-cue-duration:${MATCH_INTRO_MS}ms" hidden><div class="turn-cue-title"><span>START</span></div></div>
     <div class="turn-cue" id="turn-cue" role="status" aria-live="polite" hidden><div class="turn-cue-title"><span>YOUR</span> <strong>TURN!</strong></div></div>
     <div class="shot-feedback" id="shot-feedback" aria-live="polite">
       <div class="gain" id="gain"></div>
@@ -66,7 +67,7 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
       <span class="shot-bonus fire-unlocked" id="fire-unlocked-bonus" hidden><span aria-hidden="true">✧</span> CUBE IGNITED!</span>
     </div>
     <div class="reward-ember" id="reward-ember" aria-hidden="true" hidden></div>
-    <svg class="aim-guide" id="aim-guide" hidden aria-hidden="true"><path id="aim-path-halo" /><path id="aim-path" /><circle id="aim-end" r="3" /><g id="aim-impact" hidden><line id="aim-impact-tether" /><path id="aim-impact-halo" /><path id="aim-impact-ring" /><circle id="aim-impact-centre" r="3" /></g></svg>
+    <svg class="aim-guide" id="aim-guide" hidden aria-hidden="true"><path id="aim-path-halo" /><path id="aim-path" /><circle id="aim-end" r="3" /><g id="aim-impact" hidden><path id="aim-impact-halo" /><path id="aim-impact-ring" /><circle id="aim-impact-centre" r="3" /></g></svg>
     <div class="cube-hand" id="cube-hand" role="listbox" aria-label="Choose a cube to throw" hidden></div>
     <div class="game-overlay" id="setup-overlay"><div class="setup-card"><p class="eyebrow">InkClash</p><h1>Pick your colour<span>.</span></h1><p class="colour-count"><strong>${VALID_COLOUR_COUNT.toLocaleString('en-US')}</strong> valid hex colours available</p><div class="picker-layout"><div class="wheel-wrap"><canvas id="colour-wheel" width="220" height="220" aria-label="Colour wheel; use the hex field for keyboard entry"></canvas><span id="wheel-marker"></span></div><div class="picker-controls"><label for="colour-value">YOUR COLOUR</label><div class="hex-control"><input id="colour-value" value="#55D8CA" spellcheck="false" maxlength="7" aria-label="Colour hex code"></div><label for="colour-brightness">BRIGHTNESS</label><input type="range" min="45" max="100" value="100" id="colour-brightness" aria-label="Colour brightness"></div></div><p id="colour-error" class="colour-error" role="alert" hidden>Choose a brighter colour so it’s distinct from the black cubes.</p><button id="start-game" type="button">LET’S PLAY <span>↗</span></button></div></div>
     <div class="game-overlay" id="result-overlay" hidden><div class="setup-card result-card" role="dialog" aria-modal="true" aria-labelledby="result-title"><h1 id="result-title"></h1><p class="result-detail" id="result-detail"></p><div class="result-scores" aria-label="Final arena ownership"><div class="result-score"><span class="result-player"><i id="result-human-dot"></i>YOU</span><strong id="result-human-score"></strong><small>CUBES</small></div><span class="result-divider" aria-hidden="true">/</span><div class="result-score"><span class="result-player"><i id="result-computer-dot"></i>COMPUTER</span><strong id="result-computer-score"></strong><small>CUBES</small></div></div><button type="button" id="play-again">PLAY AGAIN <span>↗</span></button></div></div>`;
@@ -296,6 +297,9 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
     updateBonus(`${prefix}landing-bonus`, active && Boolean(shot.shotLanded));
   }
   return {
+    flySpark(player, origin, duration) {
+      flySpark(root, get(`${player}-fire-progress`), origin, playerColours[player], duration);
+    },
     showFallCue(x, y, colour) {
       const cue = document.createElement('span');
       cue.className = 'fall-cue';
@@ -321,7 +325,7 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
       const end = points[points.length - 1];
       get('aim-end').setAttribute('cx', end.x);
       get('aim-end').setAttribute('cy', end.y);
-      get('aim-end').toggleAttribute('hidden', Boolean(marker) || Math.hypot(end.x - points[0].x, end.y - points[0].y) < launcherRadius);
+      get('aim-end').toggleAttribute('hidden', Math.hypot(end.x - points[0].x, end.y - points[0].y) < launcherRadius);
       get('aim-impact').toggleAttribute('hidden', !marker);
       if (marker) {
         const ring = `${marker.ring.map((point, index) => `${index ? 'L' : 'M'}${point.x.toFixed(1)} ${point.y.toFixed(1)}`).join(' ')} Z`;
@@ -329,9 +333,6 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
         get('aim-impact-ring').setAttribute('d', ring);
         get('aim-impact-centre').setAttribute('cx', marker.centre.x);
         get('aim-impact-centre').setAttribute('cy', marker.centre.y);
-        const tether = get('aim-impact-tether');
-        tether.setAttribute('x1', marker.impact.x); tether.setAttribute('y1', marker.impact.y);
-        tether.setAttribute('x2', marker.centre.x); tether.setAttribute('y2', marker.centre.y);
       }
     },
     hideAim() { get('aim-guide').setAttribute('hidden', ''); },

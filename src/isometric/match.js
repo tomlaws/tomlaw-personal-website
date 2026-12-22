@@ -5,6 +5,7 @@ export const MATCH_ROUNDS = 8;
 export const MATCH_INTRO_MS = 1200;
 export const TURN_SETTLE_MS = 550;
 export const FIRE_REWARD_MS = 950;
+export const SPARK_TRANSFER_MS = 800;
 export const FIRE_COLOUR_THRESHOLD = 8;
 const BIG_HIT_THRESHOLD = 4;
 export const MAX_HAND_TOTAL_DIFFERENCE = 4;
@@ -117,8 +118,8 @@ export function chooseComputerShot(bodies, hand, difficulty = 0, random = Math.r
     const edgeRisk = Math.max(0, Math.max(Math.abs(position.x), Math.abs(position.z)) - (half - 1.15));
     hand.forEach((cube, index) => {
       const captures = Math.min(cube.number, cube.fire ? chained : direct);
-      const enoughCaptures = fireProgress + captures >= FIRE_COLOUR_THRESHOLD;
-      const fireReward = enoughCaptures && hand.some(other => other !== cube && !other.fire && other.number > 1) ? .9 : 0;
+      const earnsFire = fireProgress + cube.number >= FIRE_COLOUR_THRESHOLD;
+      const fireReward = earnsFire && hand.some(other => other !== cube && !other.fire && other.number > 1) ? .9 : 0;
       const score = captures + fireReward - .18 * (cube.number - captures) - .35 * Number(cube.fire)
         - .7 * edgeRisk + .3 * edgeTargets;
       choices.push({ index, position, score });
@@ -138,7 +139,8 @@ export function chooseComputerShot(bodies, hand, difficulty = 0, random = Math.r
     y: choice.position.y + 1, z: clamp(choice.position.z + (random() - .5) * jitter) } };
 }
 
-export function createMatch({ simulation, humanColour, computerColour, onChange, onFinish, onAutomaticThrow, onTakeover = () => {}, random = Math.random, startingRandom = random, difficulty = 0, dealHands = createRandomHands }) {
+export function createMatch({ simulation, humanColour, computerColour, onChange, onFinish, onAutomaticThrow, onTakeover = () => {},
+  onSparkTransfer = () => {}, sparkTransferDuration = () => 0, random = Math.random, startingRandom = random, difficulty = 0, dealHands = createRandomHands }) {
   const colours = { human: humanColour, computer: computerColour };
   const decks = dealHands(random);
   const total = hand => hand.reduce((sum, cube) => sum + cube.number, 0);
@@ -187,21 +189,30 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
     else { state.player = firstPlayer; state.round++; }
     startTurn(now);
   }
+  function addSpark(player, amount, feedback, now) {
+    if (amount <= 0) return;
+    state.fireProgress[player] += amount;
+    while (state.fireProgress[player] >= FIRE_COLOUR_THRESHOLD) {
+      const reward = upgradeFireCube(decks[player], now, random);
+      if (!reward) break;
+      state.fireProgress[player] -= FIRE_COLOUR_THRESHOLD;
+      feedback.reward = reward;
+    }
+  }
   function updateShot(shot, conversions, now) {
     const { feedback, player, id, number } = shot;
+    const thrown = simulation.bodies.find(body => body.userData.shotId === id);
+    if (thrown) {
+      const position = thrown.translation();
+      shot.lastPosition = { x: position.x, y: position.y, z: position.z };
+    }
     for (const event of conversions) {
       if (event.shotId !== id || event.player !== player) continue;
       if ((event.previousPlayer !== null && event.previousPlayer !== (player === 'human' ? 'computer' : 'human')) ||
           !event.body || shot.captured.has(event.body)) continue;
       shot.captured.add(event.body);
       feedback.count++;
-      state.fireProgress[player]++;
-      while (state.fireProgress[player] >= FIRE_COLOUR_THRESHOLD) {
-        const reward = upgradeFireCube(decks[player], now, random);
-        if (!reward) break;
-        state.fireProgress[player] -= FIRE_COLOUR_THRESHOLD;
-        feedback.reward = reward;
-      }
+      addSpark(player, 1, feedback, now);
       if (event.previousPlayer === (player === 'human' ? 'computer' : 'human')) {
         feedback.takeovers++;
         onTakeover(event, now);
@@ -237,14 +248,15 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
       onChange(state);
       return true;
     },
-    submit() {
+    submit(origin) {
       if (state.phase !== 'turn') return false;
       const ids = simulation.shotIds;
       if (ids.length !== 1) return false;
       settledSince = null;
       Object.assign(state, emptyFeedback());
       const [cube] = decks[state.player].splice(readyIndex, 1);
-      activeShots = [{ id: ids[0], number: cube.number, fire: cube.fire, player: state.player, feedback: state, captured: new Set() }];
+      activeShots = [{ id: ids[0], number: cube.number, fire: cube.fire, player: state.player, feedback: state,
+        captured: new Set(), unusedCredited: false, launchOrigin: origin ? { x: origin.x, y: origin.y, z: origin.z } : null }];
       watchedCubes = new Map(simulation.bodies.filter(body =>
         (body.userData.player === 'human' || body.userData.player === 'computer') && isArenaCube(body) &&
         activeShots.some(shot => shot.player !== body.userData.player)).map(body => [body, body.userData.player]));
@@ -270,9 +282,28 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
         if (!settled) settledSince = null;
         else if (settledSince === null) {
           settledSince = now;
-          for (const shot of activeShots) shot.feedback.shotLanded = simulation.shotStatus(shot.id).landed;
-        } else if (now - settledSince >= TURN_SETTLE_MS &&
-            activeShots.every(shot => !shot.feedback.reward || now - shot.feedback.reward.startedAt >= FIRE_REWARD_MS)) nextTurn(now);
+          for (const shot of activeShots) {
+            shot.feedback.shotLanded = simulation.shotStatus(shot.id).landed;
+            if (!shot.unusedCredited && !shot.unusedTransfer) {
+              // The visible number counts completed colourings, and is cleared
+              // by the physics engine at rest (even if the cube fell away).
+              // Derive the remainder from the throw budget so it survives removal.
+              const amount = Math.max(0, shot.number - shot.captured.size);
+              const duration = amount ? Math.max(0, sparkTransferDuration()) : 0;
+              shot.unusedTransfer = { amount, startedAt: now, duration };
+              if (duration > 0) onSparkTransfer({ player: shot.player, amount, duration, origin: shot.lastPosition ?? shot.launchOrigin });
+            }
+          }
+        }
+        for (const shot of activeShots) {
+          const transfer = shot.unusedTransfer;
+          if (!shot.unusedCredited && transfer && now - transfer.startedAt >= transfer.duration) {
+            addSpark(shot.player, transfer.amount, shot.feedback, now);
+            shot.unusedCredited = true;
+          }
+        }
+        if (settled && settledSince !== null && now - settledSince >= TURN_SETTLE_MS &&
+            activeShots.every(shot => shot.unusedCredited && (!shot.feedback.reward || now - shot.feedback.reward.startedAt >= FIRE_REWARD_MS))) nextTurn(now);
       }
       else if (state.phase === 'turn') {
         state.remaining = Math.max(0, (state.deadline - now) / 1000);

@@ -17,12 +17,11 @@ export function impactMarker(surface, projectileCentre, project) {
   const position = { x: projectileCentre.x - n.x * distance + n.x * .015,
     y: projectileCentre.y - n.y * distance + n.y * .015, z: projectileCentre.z - n.z * distance + n.z * .015 };
   const centre = project(position);
-  const impact = project(projectileCentre);
   const ring = Array.from({ length: 24 }, (_, index) => {
     const angle = index * Math.PI * 2 / 24;
     const a = Math.cos(angle) * .52, b = Math.sin(angle) * .52;
     return project({ x: position.x + tangent.x * a + bitangent.x * b,
       y: position.y + tangent.y * a + bitangent.y * b, z: position.z + tangent.z * a + bitangent.z * b });
   });
-  return { centre, impact, ring };
+  return { centre, ring };
 }

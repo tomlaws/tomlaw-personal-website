@@ -46,7 +46,6 @@ const centre = { x: 1, y: 1.5, z: 2 };
 const marker = impactMarker(surface, centre, project);
 assert.equal(marker.ring.length, 24, 'The impact footprint follows the isometric projection');
 assert.deepEqual(marker.centre, project({ x: 1, y: 1.015, z: 2 }), 'The footprint follows the cube centre onto the hit surface, not an arbitrary witness corner');
-assert.deepEqual(marker.impact, project(centre), 'The tether reaches the predicted cube centre');
 const side = impactMarker({ point: { x: 2, y: 1, z: 1 }, normal: { x: -1, y: 0, z: 0 } }, { x: 1.5, y: 1.2, z: 1 }, project);
 assert.deepEqual(side.centre, project({ x: 1.985, y: 1.2, z: 1 }), 'Side impacts place the marker on the side, not the floor');
 

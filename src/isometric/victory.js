@@ -1,4 +1,4 @@
-import { Color } from 'three';
+import { Color, Vector3 } from 'three';
 import { isArenaCube } from './physics.js';
 
 export const VICTORY_DURATION = 5.7;
@@ -8,6 +8,31 @@ export const VICTORY_LAUNCH_AT = 1.9;
 
 const clamp01 = value => Math.max(0, Math.min(1, value));
 const smooth = value => { const t = clamp01(value); return t * t * (3 - 2 * t); };
+const projectedCube = new Vector3();
+
+// Wait until the entire falling shower is below the camera, not merely below
+// the arena. A bounding sphere covers every rotation of the rounded cubes.
+export function victoryCubesBelowViewport(motion, positions, camera) {
+  const radius = Math.sqrt(3) * camera.zoom / (camera.top - camera.bottom);
+  for (const handle of positions.keys()) {
+    const point = motion.get(handle);
+    if (!point) continue;
+    projectedCube.set(point.x, point.y, point.z).project(camera);
+    if (projectedCube.y + radius >= -1) return false;
+  }
+  return true;
+}
+
+export function advanceVictoryMotion(victory, step, previousElapsed, camera, canFinish = true) {
+  if (!victory.motion || victory.motionComplete) return;
+  const motion = victory.motion;
+  motion.advance(victory.finished ? step : Math.max(0, victory.elapsed - Math.max(previousElapsed, VICTORY_LAUNCH_AT)));
+  if (victory.finished && canFinish && victoryCubesBelowViewport(motion, victory.positions, camera)) {
+    victory.motionComplete = true;
+    motion.dispose();
+    victory.motion = undefined;
+  }
+}
 
 // Compress and spring, then retract below the frame while the cubes fall.
 export function victoryColumn(time) {

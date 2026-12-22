@@ -7,7 +7,10 @@ const elements = {
   '#reward-ember': { hidden: false },
 };
 const cues = Array.from({ length: 2 }, () => ({ removed: false, remove() { this.removed = true; } }));
-const root = { querySelector: selector => elements[selector], querySelectorAll: () => cues };
+const root = { querySelector: selector => elements[selector], querySelectorAll: selector => {
+  assert.equal(selector, '.fall-cue, .spark-flight');
+  return cues;
+} };
 updateCelebrationHud(root, false);
 assert.equal(elements['#shot-feedback'].hidden, false);
 updateCelebrationHud(root, true);

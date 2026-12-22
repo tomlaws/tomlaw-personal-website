@@ -150,7 +150,7 @@ for (const startingRandom of [() => 0, () => .5]) {
     game.tick(++now);
     assert.equal(game.state.count, 1, 'Only the current shot counts');
     assert.equal(game.state.takeovers, 0, 'Late events cannot count as takeovers');
-    assert.ok(game.state.fireProgress[player] <= 8, 'Capture progress tracks completed captures');
+    assert.ok(Number.isInteger(game.state.fireProgress[player]) && game.state.fireProgress[player] >= 0, 'Spark progress remains valid');
     simulation.active = false;
     simulation.landed = true;
     game.tick(++now);

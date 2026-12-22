@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { Color } from 'three';
+import { Color, OrthographicCamera } from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { createVictoryPhysics } from '../src/isometric/physics.js';
 import { matchResult } from '../src/isometric/match.js';
-import { createVictoryFireworks, createVictorySpread, victoryColumn, victoryCube, VICTORY_DURATION } from '../src/isometric/victory.js';
+import { advanceVictoryMotion, createVictoryFireworks, createVictorySpread, victoryColumn, victoryCube, victoryCubesBelowViewport, VICTORY_DURATION, VICTORY_LAUNCH_AT } from '../src/isometric/victory.js';
 
 const initial = { x: 1, y: .6, z: -.5 };
 const body = (player, x, colour) => ({ translation: () => ({ ...initial, x }),
@@ -73,5 +73,34 @@ const left = celebration.get(1), right = celebration.get(2);
 assert.ok(left.x < -.8 && right.x > .8, 'Celebration cubes collide and rebound rather than passing through');
 assert.ok(left.y < 4 && right.y < 4, 'Celebration cubes still fall under gravity');
 assert.equal(celebration.get(3), null, 'Only celebration cubes are included');
+celebration.advance(VICTORY_DURATION - VICTORY_LAUNCH_AT - 1);
+const atResult = celebration.get(1).y;
+celebration.advance(.5);
+assert.ok(celebration.get(1).y < atResult, 'Celebration cubes can continue falling after the result is shown');
 celebration.dispose();
+const camera = new OrthographicCamera(-5, 5, 5, -5, .1, 100);
+camera.position.set(0, 0, 10); camera.lookAt(0, 0, 0); camera.updateMatrixWorld(); camera.updateProjectionMatrix();
+const visiblePositions = new Map([[1, {}], [2, {}]]);
+const falling = { positions: [{ x: 0, y: -6, z: 0 }, { x: 0, y: -5.5, z: 0 }], get(handle) { return this.positions[handle - 1]; } };
+assert.equal(victoryCubesBelowViewport(falling, visiblePositions, camera), false, 'Keep rendering while any part of a falling cube remains visible');
+falling.positions[1].y = -6;
+assert.equal(victoryCubesBelowViewport(falling, visiblePositions, camera), true, 'Stop once every cube is safely below the viewport');
+let advanced = 0, cleanedUp = false;
+const motion = { position: { x: 0, y: -4, z: 0 }, advance(delta) { advanced += delta; },
+  get() { return this.position; }, dispose() { cleanedUp = true; } };
+const victory = { elapsed: VICTORY_DURATION + .02, finished: false, positions: new Map([[1, {}]]), motion };
+advanceVictoryMotion(victory, .1, VICTORY_DURATION - .08, camera);
+assert.ok(Math.abs(advanced - .1) < 1e-8, 'The frame crossing the result threshold does not lose animation time');
+advanced = 0;
+victory.finished = true;
+advanceVictoryMotion(victory, .1, VICTORY_DURATION, camera);
+assert.equal(advanced, .1, 'The animation loop advances the cubes after the result dialog opens');
+assert.equal(cleanedUp, false, 'Visible cubes keep falling');
+motion.position.y = -6;
+advanceVictoryMotion(victory, .1, VICTORY_DURATION, camera, false);
+assert.equal(cleanedUp, false, 'A pending resize is resolved before deciding that cubes are off screen');
+advanceVictoryMotion(victory, .1, VICTORY_DURATION, camera);
+assert.equal(cleanedUp, true, 'The physics world is released after the cubes leave the screen');
+assert.equal(victory.motionComplete, true);
+assert.equal(victory.motion, undefined);
 console.log('Isometric victory: colour spread, column retraction, collision and falling celebration cubes passed.');

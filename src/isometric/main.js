@@ -9,8 +9,8 @@ import { createTakeoverEffects } from './takeover-effects.js';
 import { createFireSpreadEffects } from './fire-spread-effects.js';
 import { impactMarker } from './impact-marker.js';
 import { createFallCueTracker } from './fall-cues.js';
-import { createMatch, draggedHandPosition, handSpacingForViewport, MATCH_ROUNDS, movingHandOffset, nearestHandIndex, TURN_SECONDS } from './match.js';
-import { createVictoryFireworks, createVictorySpread, victoryColumn, victoryCube, VICTORY_DURATION, VICTORY_LAUNCH_AT } from './victory.js';
+import { createMatch, draggedHandPosition, handSpacingForViewport, MATCH_ROUNDS, movingHandOffset, nearestHandIndex, SPARK_TRANSFER_MS, TURN_SECONDS } from './match.js';
+import { advanceVictoryMotion, createVictoryFireworks, createVictorySpread, victoryColumn, victoryCube, VICTORY_DURATION, VICTORY_LAUNCH_AT } from './victory.js';
 import fredokaUrl from '@fontsource/fredoka/files/fredoka-latin-700-normal.woff2?url';
 import './style.css';
 
@@ -353,6 +353,7 @@ function createScene() {
     }
     const positions = simulation.bodies.map(body => {
       const celebration = victory?.positions.get(body.handle);
+      if (celebration && victory.motionComplete) return body.translation();
       const position = celebration ? victory.motion?.get(body.handle) ?? victoryCube(victory.elapsed, celebration.index, celebration.position) : body.translation();
       const state = body.userData;
       // Use the same easing as the existing colour wave, including victory.
@@ -617,9 +618,10 @@ function animate(timestamp) {
     needsRender = true;
   }
   let completedVictory;
-  if (victory && !victory.finished) {
+  if (victory && (!victory.finished || !victory.motionComplete)) {
     const previousElapsed = victory.elapsed;
-    victory.elapsed = Math.min(VICTORY_DURATION, victory.elapsed + Math.max(0, Math.min(delta, .1)));
+    const step = Math.max(0, Math.min(delta, .1));
+    if (!victory.finished) victory.elapsed += step;
     if (!victory.motion && victory.elapsed >= VICTORY_LAUNCH_AT) {
       const entries = Array.from(victory.positions, ([handle, entry]) => {
         const position = victoryCube(VICTORY_LAUNCH_AT, entry.index, entry.position);
@@ -634,11 +636,13 @@ function animate(timestamp) {
       });
       victory.motion = createVictoryPhysics(entries);
     }
-    victory.motion?.advance(Math.max(0, victory.elapsed - Math.max(previousElapsed, VICTORY_LAUNCH_AT)));
-    victorySpread.update(victory.elapsed);
-    victory.fireworks.update(victory.elapsed);
+    advanceVictoryMotion(victory, step, previousElapsed, camera, !needsResize);
+    if (!victory.finished) {
+      victorySpread.update(victory.elapsed);
+      victory.fireworks.update(victory.elapsed);
+    }
     needsRender = true;
-    if (victory.elapsed >= VICTORY_DURATION) {
+    if (!victory.finished && victory.elapsed >= VICTORY_DURATION) {
       completedVictory = victory.result;
       victory.fireworks.dispose();
       victory.finished = true;
@@ -650,7 +654,7 @@ function animate(timestamp) {
       !window.matchMedia('(prefers-reduced-motion: reduce)').matches) needsRender = true;
   if (needsRender) draw();
   if (completedVictory) ui.finish(completedVictory);
-  if ((!simulation.active || victory?.finished) && !columnTransitioning && !orbitTransitioning && (!victory || victory.finished) && (!match || match.state.phase === 'finished')) {
+  if ((!simulation.active || victory?.finished) && !columnTransitioning && !orbitTransitioning && (!victory || (victory.finished && victory.motionComplete)) && (!match || match.state.phase === 'finished')) {
     renderer.setAnimationLoop(null);
     previousTime = undefined;
   }
@@ -791,7 +795,7 @@ function endDrag(event) {
     releasedAim(gesture, end, launchOrigin, canvas.clientHeight, launcherUnitsPerPixel(), orbitAngle);
   const wasActive = simulation.active;
   if (release && match?.state.phase === 'turn' && match.state.player === 'human') {
-    if (launchCurrentShot(release.velocity, release.origin)) match.submit();
+    if (launchCurrentShot(release.velocity, release.origin)) match.submit(release.origin);
   }
   cancelDrag();
   if (!wasActive && simulation.active && renderer && !document.hidden) {
@@ -828,7 +832,7 @@ function automaticThrow(player) {
     impulse = ballisticVelocity(origin, target, 1.4);
   }
   if (launchCurrentShot(impulse, origin)) {
-    match.submit();
+    match.submit(origin);
     ui.hideAim();
     computerAim = undefined;
     cancelDrag();
@@ -855,6 +859,13 @@ function startMatch(humanColour) {
   ui.start(humanColour, computerColour);
   match = createMatch({ simulation, humanColour, computerColour, difficulty: Math.min(2, Math.floor(winStreak / 2)),
     onAutomaticThrow: automaticThrow,
+    sparkTransferDuration: () => window.matchMedia('(prefers-reduced-motion: reduce)').matches || !Element.prototype.animate ? 0 : SPARK_TRANSFER_MS,
+    onSparkTransfer({ player, origin, duration }) {
+      const fallback = player === 'computer'
+        ? opponentLauncherPosition(viewTop, cameraTargetY, launchMargin, orbitAngle)
+        : launcherPosition(viewTop, cameraTargetY, playerLaunchMargin, orbitAngle);
+      ui.flySpark(player, screenPosition(origin ?? fallback), duration);
+    },
     onTakeover(event, now) {
       if (!simulation.bodies.includes(event.body) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
       takeoverEffects.trigger(event.body, now);
@@ -881,7 +892,7 @@ function startMatch(humanColour) {
         document.body.style.setProperty('--leader-colour', leader ? playerColours[leader] : '#808080');
         document.body.style.setProperty('--leader-opacity', leader ? '.18' : '0');
       }
-      const uiState = `${state.phase}:${state.player}:${state.round}:${Math.ceil(state.remaining)}:${state.count}:${state.shotContacted}:${state.shotLanded}:${state.fullSpread}:${state.bigHit}:${state.takeovers}:${state.knockouts}:${state.reward?.number}:${state.scores.human}:${state.scores.computer}:${state.fireProgress.human}:${state.fireProgress.computer}:${state.selectedIndex}:${state.humanHand.length}`;
+      const uiState = `${state.phase}:${state.player}:${state.round}:${Math.ceil(state.remaining)}:${state.count}:${state.shotContacted}:${state.shotLanded}:${state.fullSpread}:${state.bigHit}:${state.takeovers}:${state.knockouts}:${state.reward?.number}:${state.reward?.startedAt}:${state.scores.human}:${state.scores.computer}:${state.fireProgress.human}:${state.fireProgress.computer}:${state.selectedIndex}:${state.humanHand.length}`;
       if (uiState !== lastMatchUi) { lastMatchUi = uiState; ui.update(state); }
       const ready = `${state.phase}:${state.player}:${simulation.readyNumber}:${simulation.readyFire}:${state.selectedIndex}:${state.humanHand.length}:${state.reward?.number}`;
       if (ready !== lastReadyCube) { lastReadyCube = ready; needsRender = true; }
@@ -961,7 +972,7 @@ function resume() {
     return;
   }
   resize();
-  if ((!victory && simulation.active) || (victory && !victory.finished) || (match && match.state.phase !== 'finished')) renderer.setAnimationLoop(animate);
+  if ((!victory && simulation.active) || (victory && (!victory.finished || !victory.motionComplete)) || (match && match.state.phase !== 'finished')) renderer.setAnimationLoop(animate);
 }
 
 function releaseRenderer(active) {
