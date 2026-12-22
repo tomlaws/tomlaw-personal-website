@@ -43,6 +43,7 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
       <div class="turn-status"><small class="round-label" id="round-label">ROUND 1 / 6</small><span id="turn-label">YOUR TURN</span><strong id="timer">10<span>s</span></strong></div>
       <div class="player-card opponent" id="computer-card"><strong id="computer-score">0</strong><span class="player-name">COMPUTER<small id="computer-hex"></small></span><span class="player-dot" id="computer-dot"></span></div>
     </section>
+    <div class="opening-bonus" id="opening-bonus" aria-live="polite" hidden><div class="opening-bonus-card"><span id="opening-bonus-label">FIRST MOVE BONUS</span><strong><span class="opening-before">1</span><span aria-hidden="true">→</span><span class="opening-after">3</span></strong></div></div>
     <div class="shot-feedback" id="shot-feedback" aria-live="polite">
       <div class="gain" id="gain"></div>
       <div class="shot-bonuses"><span class="shot-bonus big-hit-bonus" id="big-hit-bonus" hidden><span aria-hidden="true">✶</span> BIG HIT!</span><span class="shot-bonus spread-bonus" id="full-spread-bonus" hidden><span aria-hidden="true">✦</span> FULL SPREAD!</span><span class="shot-bonus landing-bonus" id="landing-bonus" hidden><span aria-hidden="true">◆</span> LANDED! <b>+1</b></span></div>
@@ -283,10 +284,19 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
       root.style.setProperty('--computer-colour', computer);
     },
     update(state) {
-      const { phase, player, round, remaining, scores, humanHand, selectedIndex, finalRound, computerFeedback, reward } = state;
+      const { phase, player, round, remaining, scores, humanHand, selectedIndex, finalRound, computerFeedback, reward, openingBonus } = state;
       const humanTurn = phase === 'turn' && player === 'human';
       get('cube-hand').hidden = !humanTurn;
       updateHand(humanHand, selectedIndex, humanTurn);
+      const opening = phase === 'turn' && round === 1 && player === openingBonus.player && remaining > 8.5;
+      const bonus = get('opening-bonus');
+      bonus.style.setProperty('--opening-colour', playerColours[openingBonus.player]);
+      bonus.style.setProperty('--opening-ink', usesDarkInk(playerColours[openingBonus.player]) ? '#111111' : '#ffffff');
+      get('opening-bonus-label').textContent = `${openingBonus.player === 'human' ? 'YOUR' : 'COMPUTER'} FIRST MOVE BONUS`;
+      bonus.hidden = !opening;
+      Array.from(get('cube-hand').children).forEach((button, index) => {
+        button.classList.toggle('opening-upgrade', opening && humanTurn && index === openingBonus.index);
+      });
       get('round-label').textContent = `ROUND ${Math.min(round, 6)} / 6`;
       get('human-card').classList.toggle('active', humanTurn);
       get('computer-card').classList.toggle('active', phase === 'turn' && (player === 'computer' || finalRound));

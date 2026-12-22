@@ -65,6 +65,17 @@ body::before {
 .turn-status .round-label { color: #a5a5ae; font-size: 8px; letter-spacing: .12em; }
 .turn-status strong { display: block; font: 700 26px/.9 'Cube Fredoka', system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 .turn-status strong span { margin-left: 2px; font: 700 10px/1 'DM Sans', system-ui, sans-serif; color: #a5a5ae; }
+.opening-bonus { position: absolute; top: 29%; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); }
+.opening-bonus-card { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border: 1px solid var(--opening-colour); border-radius: 14px; background: #111114ed; color: #fff; box-shadow: 0 4px 0 #0005, 0 0 22px color-mix(in srgb, var(--opening-colour) 38%, transparent); animation: opening-pop 350ms ease-out both; }
+.opening-bonus-card > span { font: 700 clamp(9px, 2vw, 12px)/1.15 'Cube Fredoka', system-ui, sans-serif; letter-spacing: .04em; }
+.opening-bonus-card strong { display: flex; align-items: center; gap: 5px; font: 700 18px/1 'Cube Fredoka', system-ui, sans-serif; color: var(--opening-colour); }
+.opening-before { opacity: .65; }
+.opening-after { padding: 4px 8px; border-radius: 6px; background: var(--opening-colour); color: var(--opening-ink); animation: opening-number 400ms 100ms ease-out both; }
+@keyframes opening-pop { 0% { opacity: 0; transform: translateY(8px) scale(.85); } 70% { opacity: 1; transform: translateY(-2px) scale(1.04); } 100% { opacity: 1; transform: none; } }
+@keyframes opening-number { 0% { opacity: 0; transform: scale(.55) rotate(-14deg); } 80% { opacity: 1; transform: scale(1.22) rotate(4deg); } 100% { opacity: 1; transform: none; } }
+.hand-cube-target.opening-upgrade::before { content: ''; position: absolute; inset: -5px; border: 2px solid var(--your-colour); border-radius: 50%; box-shadow: 0 0 18px var(--your-colour); pointer-events: none; animation: opening-highlight 850ms 150ms ease-out both; }
+@keyframes opening-highlight { 0% { transform: scale(.75); opacity: 0; } 35% { transform: scale(1.1); opacity: 1; } 100% { transform: scale(1.45); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .opening-bonus-card, .opening-after, .hand-cube-target.opening-upgrade::before { animation: none; } }
 .shot-feedback { position: absolute; top: 29%; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 12px; width: max-content; max-width: calc(100% - 24px); }
 .gain { position: relative; transform: rotate(-3deg); padding: .18em .5em .2em; border: 2px solid rgba(255,255,255,.65); border-radius: .42em; background: var(--gain-colour); color: var(--gain-ink); box-shadow: 0 7px 0 rgba(0,0,0,.24), 0 8px 30px var(--gain-colour); font-family: 'Cube Fredoka', system-ui, sans-serif; font-size: clamp(32px, 6vw, 52px); font-weight: 700; line-height: 1; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
 .gain:empty { display: none; }

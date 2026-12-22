@@ -120,9 +120,12 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
   const colours = { human: humanColour, computer: computerColour };
   const decks = createBalancedDecks(random);
   const firstPlayer = startingRandom() < .5 ? 'human' : 'computer';
+  const bonusIndex = decks[firstPlayer].findIndex(cube => cube.number === 1);
+  decks[firstPlayer][bonusIndex].number = 3;
+  const openingBonus = { player: firstPlayer, index: bonusIndex };
   const state = { phase: 'preparing', player: firstPlayer, round: 1, remaining: 10,
     scores: { human: 0, computer: 0 }, deadline: 0, computerAt: 0,
-    humanHand: decks.human, selectedIndex: 2, ...emptyFeedback(),
+    humanHand: decks.human, selectedIndex: 2, openingBonus, ...emptyFeedback(),
     finalRound: false, computerTarget: null, computerCube: null, computerFeedback: null, winner: null };
   let readyIndex = 0;
   let finished = false;

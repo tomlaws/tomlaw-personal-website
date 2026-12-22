@@ -78,6 +78,8 @@ for (const startingRandom of [() => 0, () => .5]) {
   simulation.active = false;
   game.tick(100);
   assert.deepEqual(game.state.scores, {human:1, computer:1}, 'Scores track visible ownership');
+  assert.equal(game.state.openingBonus.player, first, 'The bonus follows the random starting player');
+  if (first === 'human') assert.equal(game.state.humanHand[game.state.openingBonus.index].number, 3);
   let now = 100;
   for (let i = 0; i < 10; i++) {
     const player = i % 2 ? second : first;
@@ -125,8 +127,8 @@ for (const startingRandom of [() => 0, () => .5]) {
   assert.equal(game.state.phase, 'finished');
   assert.deepEqual(finish, { scores: {human:1, computer:1}, winner:null });
   assert.equal(automatic.length, 11, 'Ten normal releases and one paired release');
-  assert.deepEqual(dealt.human.sort((a,b)=>a-b), [1,2,3,4,5,6]);
-  assert.deepEqual(dealt.computer.sort((a,b)=>a-b), [1,2,3,4,5,6]);
+  assert.deepEqual(dealt[first].sort((a,b)=>a-b), [2,3,3,4,5,6], 'The starter receives a number-three cube instead of number one');
+  assert.deepEqual(dealt[second].sort((a,b)=>a-b), [1,2,3,4,5,6], 'The second player receives the normal hand');
 }
 const targets = Array.from({ length: 6 }, (_, index) => ({
   userData: { player: 'human', landed: true, contacts: new Set() },

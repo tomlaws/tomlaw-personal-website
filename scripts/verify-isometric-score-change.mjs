@@ -98,10 +98,10 @@ const smallSimulation = { bodies: [], arenaSettled: true, shotIds: [1], setReady
 const smallGame = createMatch({simulation:smallSimulation, humanColour:'#55d8ca', computerColour:'#ff7755',
   startingRandom:()=>0, random:()=>0, onChange(){}, onFinish(){}, onAutomaticThrow(){}});
 smallGame.tick(0);
-smallGame.selectCube(smallGame.state.humanHand.findIndex(cube => cube.number === 1));
+smallGame.selectCube(smallGame.state.humanHand.findIndex(cube => cube.number === 2));
 assert.equal(smallGame.submit(), true);
 const smallHand = smallGame.state.humanHand.map(cube => ({ ...cube }));
-smallEvents.push({player:'human', shotId:1});
+smallEvents.push({player:'human', shotId:1}, {player:'human', shotId:1});
 smallSimulation.arenaSettled = false;
 smallGame.tick(1);
 assert.equal(smallGame.state.fullSpread, true);

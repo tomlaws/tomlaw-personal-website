@@ -27,6 +27,7 @@ for (let count = 1; count <= 6; count++) for (let selected = 0; selected < count
 
 const randomFromSeed = () => { let value = 87; return () => ((value = Math.imul(value, 1664525) + 1013904223 | 0) >>> 0) / 4294967296; };
 const expected = createBalancedDecks(randomFromSeed());
+expected.human.find(cube => cube.number === 1).number = 3;
 const simulation = { active: false, shotId: 0, get shotIds() { return [this.shotId]; }, shotStatus() { return { contacted:false, landed:false }; }, get arenaSettled() { return !this.active; }, bodies: [],
   setReadyColour() {}, setReadyCube(number, fire) { this.ready = { number, fire }; },
   drainColourEvents() { return []; } };
