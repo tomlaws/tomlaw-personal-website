@@ -4,7 +4,7 @@ const DURATION_MS = 600;
 const MAX_BURSTS = 12;
 const PARTICLES_PER_BURST = 8;
 
-// One bounded instance batch serves both players and the simultaneous finale.
+// One bounded instance batch serves both players.
 export function createTakeoverEffects(scene) {
   const sparks = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1), new THREE.MeshBasicNodeMaterial({
     color: '#ffffff', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,

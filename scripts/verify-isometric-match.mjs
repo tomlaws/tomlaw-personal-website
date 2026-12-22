@@ -114,7 +114,7 @@ for (const startingRandom of [() => 0, () => .5]) {
     random: randomForHands(humanNumbers, computerNumbers),
     onChange() {}, onFinish: result => { finish = result; }, onAutomaticThrow(player) {
       automatic.push(player);
-      simulation.shotIds = game.state.finalRound ? [++nextId, ++nextId] : [++nextId];
+      simulation.shotIds = [++nextId];
       simulation.landed = false;
       assert.equal(game.submit(), true);
       simulation.active = true;
@@ -135,7 +135,7 @@ for (const startingRandom of [() => 0, () => .5]) {
   assert.equal(game.state.phase, 'turn');
   assert.equal(game.state.deadline, now + TURN_SECONDS * 1000);
   assert.equal(game.state.computerAt, now + 1250);
-  for (let i = 0; i < (MATCH_ROUNDS - 1) * 2; i++) {
+  for (let i = 0; i < MATCH_ROUNDS * 2; i++) {
     const player = i % 2 ? second : first;
     assert.equal(game.state.player, player);
     assert.equal(game.state.round, Math.floor(i / 2) + 1);
@@ -155,35 +155,13 @@ for (const startingRandom of [() => 0, () => .5]) {
     assert.equal(game.state.shotLanded, true);
     now += TURN_SETTLE_MS;
     game.tick(now);
+    if (i < MATCH_ROUNDS * 2 - 1) assert.equal(game.state.phase, 'turn', 'The next player gets a turn before the match ends');
   }
   assert.equal(game.state.round, MATCH_ROUNDS);
-  assert.equal(game.state.finalRound, true);
-  assert.equal(game.state.player, 'human', 'The final round waits for one human release');
-  assert.equal(game.state.humanHand.length, 1);
-  dealt.human.push(simulation.cube.number);
-  dealt.computer.push(game.state.computerCube.number);
-  const lockedTarget = game.state.computerTarget;
-  game.tick(now + 1250);
-  assert.equal(game.state.phase, 'turn', 'The computer does not fire early in the finale');
-  assert.equal(game.state.computerTarget, lockedTarget, 'The opponent commits its aim before the release');
-  game.tick(now += TURN_SECONDS * 1000);
-  assert.equal(game.state.humanHand.length, 0);
-  assert.equal(simulation.shotIds.length, 2, 'Both final shots are submitted together');
-  events = [{player:'human', previousPlayer:'computer', shotId:simulation.shotIds[0]}, {player:'computer', previousPlayer:'human', shotId:simulation.shotIds[1]}];
-  game.tick(++now);
-  assert.equal(game.state.count, 1);
-  assert.equal(game.state.computerFeedback.count, 1, 'Simultaneous shots have independent capture counts');
-  assert.equal(game.state.takeovers, 1);
-  assert.equal(game.state.computerFeedback.takeovers, 1, 'Simultaneous takeover feedback remains separate');
-  simulation.active = false;
-  simulation.landed = true;
-  game.tick(++now);
-  assert.equal(game.state.shotLanded, true);
-  assert.equal(game.state.computerFeedback.shotLanded, true);
-  game.tick(now + TURN_SETTLE_MS);
-  assert.equal(game.state.phase, 'finished');
+  assert.equal(game.state.phase, 'finished', 'The match finishes only after both final-round turns settle');
   assert.deepEqual(finish, { scores: {human:1, computer:1}, winner:null });
-  assert.equal(automatic.length, (MATCH_ROUNDS - 1) * 2 + 1, 'All normal releases and one paired release occur');
+  assert.equal(game.state.humanHand.length, 0);
+  assert.equal(automatic.length, MATCH_ROUNDS * 2, 'Every round has two separate releases');
   assert.deepEqual(dealt.human.sort((a,b)=>a-b), humanNumbers, 'Every independently dealt human cube is consumed once');
   assert.deepEqual(dealt.computer.sort((a,b)=>a-b), computerNumbers, 'Every independently dealt computer cube is consumed once');
 }
@@ -202,4 +180,4 @@ assert.equal(chooseComputerShot([targets[0]], [{number:1,fire:false}, {number:5,
 const easyAim = chooseComputerShot([targets[2]], [{number:1,fire:false}], 0, () => .99).target;
 const hardAim = chooseComputerShot([targets[2]], [{number:1,fire:false}], 2, () => .99).target;
 assert.ok(Math.abs(hardAim.x - targets[2].translation().x) < Math.abs(easyAim.x - targets[2].translation().x), 'Winning-streak difficulty improves accuracy');
-console.log('Isometric match: balanced hands, two-point starting order, live ownership, strategic opponent, simultaneous finale and result passed.');
+console.log('Isometric match: balanced hands, two-point starting order, live ownership, strategic opponent, alternating final round and result passed.');

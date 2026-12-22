@@ -105,8 +105,6 @@ body::before {
 .fire-unlocked { color: var(--gain-ink); background: var(--gain-colour); border-color: color-mix(in srgb, var(--gain-colour) 60%, #fff); box-shadow: 0 0 23px color-mix(in srgb, var(--gain-colour) 55%, transparent), 0 4px 0 #0005; }
 .fire-unlocked > span { color: var(--gain-ink); font-size: 1.25em; }
 .reward-ember { position: fixed; z-index: 3; left: 0; top: 0; width: 22px; height: 22px; border-radius: 50%; pointer-events: none; background: radial-gradient(circle, white 0%, var(--ember-colour) 35%, transparent 72%); filter: drop-shadow(0 0 8px var(--ember-colour)); will-change: transform; }
-.shot-feedback.duel-human { left: 34%; max-width: 45%; }
-.shot-feedback.duel-computer { left: 66%; max-width: 45%; }
 .cube-hand { position: fixed; inset: 0; pointer-events: none; }
 .hand-cube-target { position: fixed; transform: translate(-50%, -50%); padding: 0; border: 0; border-radius: 12px; background: transparent; pointer-events: auto; touch-action: none; cursor: pointer; }
 .hand-cube-target[aria-selected='true'] { pointer-events: none; }
@@ -161,8 +159,6 @@ body::before {
 .result-divider { font-size: 18px; }
 .result-card button { background: var(--result-button); color: var(--result-button-text); }
 @media (max-width: 600px) {
-  .shot-feedback.duel-human { left: 25%; }
-  .shot-feedback.duel-computer { left: 75%; }
   .match-bar { top: calc(12px + var(--safe-top)); width: calc(100% - 20px - var(--safe-left) - var(--safe-right)); grid-template-columns: minmax(0, 1fr) 86px minmax(0, 1fr); gap: 5px; }
   .player-card { min-height: 66px; gap: 6px; padding: 9px 8px; border-radius: 14px; }
   .player-dot { width: 9px; height: 9px; border-width: 1px; border-radius: 3px; }

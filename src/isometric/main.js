@@ -310,7 +310,6 @@ function createScene() {
     const reward = match?.state.phase === 'settling' ? match.state.reward : null;
     const rewardingHuman = reward && match.state.player === 'human';
     const rewardingComputer = reward && match.state.player === 'computer';
-    const showOpponent = match?.state.phase === 'turn' && match.state.finalRound;
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (takeoverEffects.active) takeoverEffects.update(time, reducedMotion);
     const rewardAge = reward ? time - reward.startedAt : 0;
@@ -425,10 +424,10 @@ function createScene() {
     } else {
       for (const preview of handPreviews) preview.mesh.visible = false;
     }
-    opponentPreview.mesh.visible = Boolean(showOpponent || rewardingComputer);
+    opponentPreview.mesh.visible = Boolean(rewardingComputer);
     opponentFlame.visible = false;
     if (opponentPreview.mesh.visible) {
-      const cube = showOpponent ? match.state.computerCube : { number: reward.number, fire: true };
+      const cube = { number: reward.number, fire: true };
       const scale = 1 + (rewardingComputer ? .25 * rewardPulse : 0);
       opponentPreviewColour.value.set(playerColours.computer);
       opponentPreview.number.value = cube.number;
@@ -637,7 +636,7 @@ function animate(timestamp) {
       victory.finished = true;
     }
   }
-  if ((match?.state.phase === 'turn' && (simulation.readyFire || match.state.computerCube?.fire)) ||
+  if ((match?.state.phase === 'turn' && simulation.readyFire) ||
       (match?.state.phase === 'settling' && match.state.reward)) needsRender = true;
   if (match?.state.phase === 'turn' && match.state.player === 'human' && match.state.remaining < 3 &&
       !window.matchMedia('(prefers-reduced-motion: reduce)').matches) needsRender = true;
@@ -767,11 +766,7 @@ function chooseAutomaticTarget(player) {
 }
 
 function launchCurrentShot(impulse, origin) {
-  if (!match.state.finalRound) return simulation.addBlock(impulse, origin);
-  const opponentOrigin = opponentLauncherPosition(viewTop, cameraTargetY, launchMargin, orbitAngle);
-  const opponentImpulse = opponentThrowVelocity(opponentOrigin, match.state.computerTarget);
-  return simulation.addFinalPair(impulse, origin, { ...match.state.computerCube, colour: playerColours.computer,
-    impulse: opponentImpulse, origin: opponentOrigin });
+  return simulation.addBlock(impulse, origin);
 }
 
 function automaticThrow(player) {
@@ -839,10 +834,9 @@ function startMatch(humanColour) {
         document.body.style.setProperty('--leader-colour', leader ? playerColours[leader] : '#808080');
         document.body.style.setProperty('--leader-opacity', leader ? '.18' : '0');
       }
-      const rival = state.computerFeedback;
-      const uiState = `${state.phase}:${state.player}:${state.round}:${Math.ceil(state.remaining)}:${state.count}:${state.shotContacted}:${state.shotLanded}:${state.fullSpread}:${state.bigHit}:${state.takeovers}:${state.knockouts}:${state.reward?.number}:${rival?.count}:${rival?.shotContacted}:${rival?.shotLanded}:${rival?.fullSpread}:${rival?.bigHit}:${rival?.takeovers}:${rival?.knockouts}:${state.scores.human}:${state.scores.computer}:${state.selectedIndex}:${state.humanHand.length}`;
+      const uiState = `${state.phase}:${state.player}:${state.round}:${Math.ceil(state.remaining)}:${state.count}:${state.shotContacted}:${state.shotLanded}:${state.fullSpread}:${state.bigHit}:${state.takeovers}:${state.knockouts}:${state.reward?.number}:${state.scores.human}:${state.scores.computer}:${state.selectedIndex}:${state.humanHand.length}`;
       if (uiState !== lastMatchUi) { lastMatchUi = uiState; ui.update(state); }
-      const ready = `${state.phase}:${state.player}:${simulation.readyNumber}:${simulation.readyFire}:${state.selectedIndex}:${state.humanHand.length}:${state.reward?.number}:${state.computerCube?.number}`;
+      const ready = `${state.phase}:${state.player}:${simulation.readyNumber}:${simulation.readyFire}:${state.selectedIndex}:${state.humanHand.length}:${state.reward?.number}`;
       if (ready !== lastReadyCube) { lastReadyCube = ready; needsRender = true; }
       const view = `${state.phase}:${state.player}:${state.round}`;
       if (view !== lastMatchView) {

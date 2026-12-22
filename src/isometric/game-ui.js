@@ -51,7 +51,6 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
       <div class="shot-bonuses"><span class="shot-bonus takeover-bonus" id="takeover-bonus" hidden><span aria-hidden="true">✦</span> TAKEOVER! <b hidden></b></span><span class="shot-bonus knockout-bonus" id="knockout-bonus" hidden><span aria-hidden="true">↘</span> KNOCKOUT! <b hidden></b></span><span class="shot-bonus big-hit-bonus" id="big-hit-bonus" hidden><span aria-hidden="true">✶</span> BIG HIT!</span><span class="shot-bonus spread-bonus" id="full-spread-bonus" hidden><span aria-hidden="true">✦</span> FULL SPREAD!</span><span class="shot-bonus landing-bonus" id="landing-bonus" hidden><span aria-hidden="true">◆</span> LANDED! <b>+1</b></span></div>
       <span class="shot-bonus fire-unlocked" id="fire-unlocked-bonus" hidden><span aria-hidden="true">✧</span> FIRE UNLOCKED!</span>
     </div>
-    <div class="shot-feedback duel-computer" id="computer-shot-feedback" aria-live="polite" hidden><div class="gain" id="computer-gain"></div><div class="shot-bonuses"><span class="shot-bonus takeover-bonus" id="computer-takeover-bonus" hidden><span aria-hidden="true">✦</span> TAKEOVER! <b hidden></b></span><span class="shot-bonus knockout-bonus" id="computer-knockout-bonus" hidden><span aria-hidden="true">↘</span> KNOCKOUT! <b hidden></b></span><span class="shot-bonus big-hit-bonus" id="computer-big-hit-bonus" hidden><span aria-hidden="true">✶</span> BIG HIT!</span><span class="shot-bonus spread-bonus" id="computer-full-spread-bonus" hidden><span aria-hidden="true">✦</span> FULL SPREAD!</span><span class="shot-bonus landing-bonus" id="computer-landing-bonus" hidden><span aria-hidden="true">◆</span> LANDED! <b>+1</b></span></div></div>
     <div class="reward-ember" id="reward-ember" aria-hidden="true" hidden></div>
     <div class="aim-guide" id="aim-guide" hidden aria-hidden="true"></div>
     <div class="cube-hand" id="cube-hand" role="listbox" aria-label="Choose a cube to throw" hidden></div>
@@ -301,24 +300,20 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
       root.style.setProperty('--computer-colour', computer);
     },
     update(state) {
-      const { phase, player, round, remaining, scores, humanHand, selectedIndex, finalRound, computerFeedback, reward } = state;
+      const { phase, player, round, remaining, scores, humanHand, selectedIndex, reward } = state;
       const humanTurn = phase === 'turn' && player === 'human';
       get('cube-hand').hidden = !humanTurn;
       updateHand(humanHand, selectedIndex, humanTurn);
       get('match-start').hidden = phase !== 'intro';
       get('round-label').textContent = `ROUND ${Math.min(round, MATCH_ROUNDS)} / ${MATCH_ROUNDS}`;
       get('human-card').classList.toggle('active', humanTurn);
-      get('computer-card').classList.toggle('active', phase === 'turn' && (player === 'computer' || finalRound));
+      get('computer-card').classList.toggle('active', phase === 'turn' && player === 'computer');
       get('human-score').textContent = scores.human;
       get('computer-score').textContent = scores.computer;
-      get('turn-label').textContent = phase === 'preparing' ? 'GET READY' : phase === 'intro' ? 'ARENA READY' : phase === 'settling' ? 'CUBES SETTLING' : phase === 'finished' ? 'MATCH COMPLETE' : finalRound ? 'FINAL CLASH' : player === 'human' ? 'YOUR TURN' : 'COMPUTER TURN';
+      get('turn-label').textContent = phase === 'preparing' ? 'GET READY' : phase === 'intro' ? 'ARENA READY' : phase === 'settling' ? 'CUBES SETTLING' : phase === 'finished' ? 'MATCH COMPLETE' : player === 'human' ? 'YOUR TURN' : 'COMPUTER TURN';
       get('timer').innerHTML = phase === 'turn' ? `${Math.ceil(remaining)}<span>s</span>` : '—';
       const settling = phase === 'settling';
-      const duel = settling && finalRound;
-      get('shot-feedback').classList.toggle('duel-human', duel);
-      get('computer-shot-feedback').hidden = !duel;
       renderFeedback('', player, state, settling);
-      renderFeedback('computer-', 'computer', computerFeedback ?? {}, duel);
       updateBonus('fire-unlocked-bonus', settling && Boolean(reward));
       if (reward) get('reward-ember').style.setProperty('--ember-colour', playerColours[player]);
     },

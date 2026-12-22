@@ -146,7 +146,7 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
   const state = { phase: 'preparing', player: firstPlayer, round: 1, remaining: TURN_SECONDS,
     scores: { human: 0, computer: 0 }, deadline: 0, computerAt: 0,
     humanHand: decks.human, selectedIndex: 2, ...emptyFeedback(),
-    finalRound: false, computerTarget: null, computerCube: null, computerFeedback: null, winner: null };
+    computerTarget: null, winner: null };
   let readyIndex = 0;
   let finished = false;
   let activeShots = [];
@@ -160,15 +160,6 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
     state.deadline = now + TURN_SECONDS * 1000;
     state.computerAt = now + 1250;
     state.computerTarget = null;
-    state.computerCube = null;
-    state.computerFeedback = null;
-    state.finalRound = state.round === MATCH_ROUNDS;
-    if (state.finalRound) {
-      // The opponent commits its last cube and target before the human aims.
-      state.player = 'human';
-      state.computerCube = { ...decks.computer[0] };
-      state.computerTarget = chooseComputerShot(simulation.bodies, decks.computer, difficulty, random).target;
-    }
     simulation.setReadyColour(colours[state.player], state.player);
     if (state.player === 'human') readyIndex = Math.min(state.selectedIndex, decks.human.length - 1);
     else {
@@ -180,7 +171,7 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
     simulation.setReadyCube(cube.number, cube.fire);
   }
   function nextTurn(now) {
-    if (state.finalRound) {
+    if (state.round === MATCH_ROUNDS && state.player !== firstPlayer) {
       const result = matchResult(simulation.bodies);
       state.phase = 'finished';
       state.scores = result.scores;
@@ -241,16 +232,11 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
     submit() {
       if (state.phase !== 'turn') return false;
       const ids = simulation.shotIds;
-      if (ids.length !== (state.finalRound ? 2 : 1)) return false;
+      if (ids.length !== 1) return false;
       settledSince = null;
       Object.assign(state, emptyFeedback());
       const [cube] = decks[state.player].splice(readyIndex, 1);
       activeShots = [{ id: ids[0], number: cube.number, fire: cube.fire, player: state.player, feedback: state, neutralCaptured: new Set() }];
-      if (state.finalRound) {
-        const [opponent] = decks.computer.splice(0, 1);
-        state.computerFeedback = emptyFeedback();
-        activeShots.push({ id: ids[1], number: opponent.number, fire: opponent.fire, player: 'computer', feedback: state.computerFeedback, neutralCaptured: new Set() });
-      }
       watchedCubes = new Map(simulation.bodies.filter(body =>
         (body.userData.player === 'human' || body.userData.player === 'computer') && isArenaCube(body) &&
         activeShots.some(shot => shot.player !== body.userData.player)).map(body => [body, body.userData.player]));
