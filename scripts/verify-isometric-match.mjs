@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chooseComputerShot, createRandomHands, createMatch, matchResult, TURN_SECONDS, TURN_SETTLE_MS } from '../src/isometric/match.js';
+import { chooseComputerShot, createRandomHands, createMatch, matchResult, MATCH_INTRO_MS, TURN_SECONDS, TURN_SETTLE_MS } from '../src/isometric/match.js';
 import { isNearWhiteColour, isValidColourRGB, usesDarkInk, VALID_COLOUR_COUNT } from '../src/isometric/game-ui.js';
 import { Color } from 'three';
 import { createVictorySpread, VICTORY_DURATION } from '../src/isometric/victory.js';
@@ -83,6 +83,7 @@ const bodies = [
   { userData: { player: 'computer' }, translation: () => ({x:20,y:.5,z:0}) },
   { userData: { player: 'human' }, translation: () => ({x:0,y:-2,z:0}) },
   { userData: { player: 'human', landed: false }, translation: () => ({x:0,y:10,z:0}) },
+  { userData: { player: null, landed: true }, translation: () => ({x:2,y:.5,z:0}) },
 ];
 assert.deepEqual(matchResult(bodies), {scores:{human:1, computer:1}, winner:null}, 'Only retained arena cubes count');
 assert.equal(matchResult([...bodies, bodies[1]]).winner, 'computer', 'Arena majority directly determines the winner');
@@ -107,10 +108,22 @@ for (const startingRandom of [() => 0, () => .5]) {
     } });
   game.tick(0);
   assert.equal(game.state.phase, 'preparing');
+  assert.equal(game.state.startingArenaCount, null, 'The initial count waits until the pile settles');
   simulation.active = false;
   game.tick(100);
   assert.deepEqual(game.state.scores, {human:1, computer:1}, 'Scores track visible ownership');
-  let now = 100;
+  assert.equal(game.state.phase, 'intro');
+  assert.equal(game.state.startingArenaCount, 3, 'The banner counts neutral and owned cubes still in the arena');
+  assert.equal(game.state.deadline, 0, 'The opening banner does not consume turn time');
+  assert.equal(game.submit(), false, 'Players cannot throw during the ready banner');
+  game.tick(100 + MATCH_INTRO_MS - 1);
+  assert.equal(game.state.phase, 'intro');
+  assert.equal(automatic.length, 0);
+  let now = 100 + MATCH_INTRO_MS;
+  game.tick(now);
+  assert.equal(game.state.phase, 'turn');
+  assert.equal(game.state.deadline, now + TURN_SECONDS * 1000);
+  assert.equal(game.state.computerAt, now + 1250);
   for (let i = 0; i < 10; i++) {
     const player = i % 2 ? second : first;
     assert.equal(game.state.player, player);
@@ -120,9 +133,10 @@ for (const startingRandom of [() => 0, () => .5]) {
     game.tick(now);
     assert.equal(game.state.phase, 'settling');
     const shotId = simulation.shotIds[0];
-    events = [{player, shotId}, {player, shotId: shotId - 1}];
+    events = [{player, shotId}, {player, previousPlayer: player === 'human' ? 'computer' : 'human', shotId: shotId - 1}];
     game.tick(++now);
     assert.equal(game.state.count, 1, 'Only the current shot counts');
+    assert.equal(game.state.takeovers, 0, 'Late events cannot count as takeovers');
     assert.equal(game.state.reward, null, 'Captures alone cannot unlock a fire cube');
     simulation.active = false;
     simulation.landed = true;
@@ -144,10 +158,12 @@ for (const startingRandom of [() => 0, () => .5]) {
   game.tick(now += TURN_SECONDS * 1000);
   assert.equal(game.state.humanHand.length, 0);
   assert.equal(simulation.shotIds.length, 2, 'Both final shots are submitted together');
-  events = [{player:'human', shotId:simulation.shotIds[0]}, {player:'computer', shotId:simulation.shotIds[1]}];
+  events = [{player:'human', previousPlayer:'computer', shotId:simulation.shotIds[0]}, {player:'computer', previousPlayer:'human', shotId:simulation.shotIds[1]}];
   game.tick(++now);
   assert.equal(game.state.count, 1);
   assert.equal(game.state.computerFeedback.count, 1, 'Simultaneous shots have independent capture counts');
+  assert.equal(game.state.takeovers, 1);
+  assert.equal(game.state.computerFeedback.takeovers, 1, 'Simultaneous takeover feedback remains separate');
   simulation.active = false;
   simulation.landed = true;
   game.tick(++now);

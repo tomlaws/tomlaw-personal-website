@@ -1,4 +1,4 @@
-import { STARTING_TOTAL_THRESHOLD, TURN_SECONDS } from './match.js';
+import { MATCH_INTRO_MS, STARTING_TOTAL_THRESHOLD, TURN_SECONDS } from './match.js';
 
 // Exact count of valid 24-bit hex colours; verified against the rules below.
 export const VALID_COLOUR_COUNT = 15_541_658;
@@ -45,13 +45,13 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
       <div class="turn-status"><small class="round-label" id="round-label">ROUND 1 / 6</small><span id="turn-label">YOUR TURN</span><strong id="timer">${TURN_SECONDS}<span>s</span></strong></div>
       <div class="player-card opponent" id="computer-card"><strong id="computer-score">0</strong><span class="player-name">COMPUTER<small id="computer-hex"></small></span><span class="player-dot" id="computer-dot"></span></div>
     </section>
-    <div class="starting-hands" id="starting-hands" aria-live="polite" hidden><div class="starting-hands-card"><small>HAND TOTALS</small><div class="starting-totals"><span>YOU <b id="starting-human-total"></b></span><span>COMPUTER <b id="starting-computer-total"></b></span></div><strong id="starting-order"></strong></div></div>
+    <div class="starting-hands" id="starting-hands" aria-live="polite" hidden><div class="starting-hands-card"><div class="starting-arena"><strong id="starting-arena-count"></strong><span>CUBES IN ARENA</span></div><small>HAND TOTALS</small><div class="starting-totals"><span>YOU <b id="starting-human-total"></b></span><span>COMPUTER <b id="starting-computer-total"></b></span></div><strong id="starting-order"></strong></div></div>
     <div class="shot-feedback" id="shot-feedback" aria-live="polite">
       <div class="gain" id="gain"></div>
-      <div class="shot-bonuses"><span class="shot-bonus knockout-bonus" id="knockout-bonus" hidden><span aria-hidden="true">↘</span> KNOCKOUT! <b hidden></b></span><span class="shot-bonus big-hit-bonus" id="big-hit-bonus" hidden><span aria-hidden="true">✶</span> BIG HIT!</span><span class="shot-bonus spread-bonus" id="full-spread-bonus" hidden><span aria-hidden="true">✦</span> FULL SPREAD!</span><span class="shot-bonus landing-bonus" id="landing-bonus" hidden><span aria-hidden="true">◆</span> LANDED! <b>+1</b></span></div>
+      <div class="shot-bonuses"><span class="shot-bonus takeover-bonus" id="takeover-bonus" hidden><span aria-hidden="true">✦</span> TAKEOVER! <b hidden></b></span><span class="shot-bonus knockout-bonus" id="knockout-bonus" hidden><span aria-hidden="true">↘</span> KNOCKOUT! <b hidden></b></span><span class="shot-bonus big-hit-bonus" id="big-hit-bonus" hidden><span aria-hidden="true">✶</span> BIG HIT!</span><span class="shot-bonus spread-bonus" id="full-spread-bonus" hidden><span aria-hidden="true">✦</span> FULL SPREAD!</span><span class="shot-bonus landing-bonus" id="landing-bonus" hidden><span aria-hidden="true">◆</span> LANDED! <b>+1</b></span></div>
       <span class="shot-bonus fire-unlocked" id="fire-unlocked-bonus" hidden><span aria-hidden="true">✧</span> FIRE UNLOCKED!</span>
     </div>
-    <div class="shot-feedback duel-computer" id="computer-shot-feedback" aria-live="polite" hidden><div class="gain" id="computer-gain"></div><div class="shot-bonuses"><span class="shot-bonus knockout-bonus" id="computer-knockout-bonus" hidden><span aria-hidden="true">↘</span> KNOCKOUT! <b hidden></b></span><span class="shot-bonus big-hit-bonus" id="computer-big-hit-bonus" hidden><span aria-hidden="true">✶</span> BIG HIT!</span><span class="shot-bonus spread-bonus" id="computer-full-spread-bonus" hidden><span aria-hidden="true">✦</span> FULL SPREAD!</span><span class="shot-bonus landing-bonus" id="computer-landing-bonus" hidden><span aria-hidden="true">◆</span> LANDED! <b>+1</b></span></div></div>
+    <div class="shot-feedback duel-computer" id="computer-shot-feedback" aria-live="polite" hidden><div class="gain" id="computer-gain"></div><div class="shot-bonuses"><span class="shot-bonus takeover-bonus" id="computer-takeover-bonus" hidden><span aria-hidden="true">✦</span> TAKEOVER! <b hidden></b></span><span class="shot-bonus knockout-bonus" id="computer-knockout-bonus" hidden><span aria-hidden="true">↘</span> KNOCKOUT! <b hidden></b></span><span class="shot-bonus big-hit-bonus" id="computer-big-hit-bonus" hidden><span aria-hidden="true">✶</span> BIG HIT!</span><span class="shot-bonus spread-bonus" id="computer-full-spread-bonus" hidden><span aria-hidden="true">✦</span> FULL SPREAD!</span><span class="shot-bonus landing-bonus" id="computer-landing-bonus" hidden><span aria-hidden="true">◆</span> LANDED! <b>+1</b></span></div></div>
     <div class="reward-ember" id="reward-ember" aria-hidden="true" hidden></div>
     <div class="aim-guide" id="aim-guide" hidden aria-hidden="true"></div>
     <div class="cube-hand" id="cube-hand" role="listbox" aria-label="Choose a cube to throw" hidden></div>
@@ -230,9 +230,15 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
   function updateBonus(id, visible, replay = false) {
     const badge = get(id);
     if (badge.hidden === !visible && !(visible && replay)) return;
+    const repeated = !badge.hidden && visible;
     badge.hidden = !visible;
     if (visible && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       badge.getAnimations().forEach(animation => animation.cancel());
+      if (repeated) {
+        badge.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.12)', offset: .45 },
+          { transform: 'scale(1)' }], { duration: 220, easing: 'ease-out' });
+        return;
+      }
       badge.animate([{ transform: 'translateY(9px) scale(.75)', opacity: 0 },
         { transform: 'translateY(-2px) scale(1.06)', opacity: 1, offset: .7 },
         { transform: 'translateY(0) scale(1)', opacity: 1 }], { duration: 260, easing: 'ease-out' });
@@ -258,13 +264,15 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
         ], { duration: 260, easing: 'ease-out' });
       }
     }
-    const knockout = get(`${prefix}knockout-bonus`);
-    const multiplier = knockout.querySelector('b');
-    const knockoutText = shot.knockouts > 1 ? `×${shot.knockouts}` : '';
-    const changed = multiplier.textContent !== knockoutText;
-    multiplier.textContent = knockoutText;
-    multiplier.hidden = !knockoutText;
-    updateBonus(`${prefix}knockout-bonus`, active && shot.knockouts > 0, changed);
+    for (const [name, count] of [['takeover', shot.takeovers], ['knockout', shot.knockouts]]) {
+      const id = `${prefix}${name}-bonus`;
+      const multiplier = get(id).querySelector('b');
+      const text = count > 1 ? `×${count}` : '';
+      const changed = multiplier.textContent !== text;
+      if (changed) multiplier.textContent = text;
+      multiplier.hidden = !text;
+      updateBonus(id, active && count > 0, changed);
+    }
     updateBonus(`${prefix}big-hit-bonus`, active && Boolean(shot.bigHit));
     updateBonus(`${prefix}full-spread-bonus`, active && Boolean(shot.fullSpread));
     updateBonus(`${prefix}landing-bonus`, active && Boolean(shot.shotLanded));
@@ -293,18 +301,19 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
       root.style.setProperty('--computer-colour', computer);
     },
     update(state) {
-      const { phase, player, round, remaining, scores, humanHand, selectedIndex, finalRound, computerFeedback, reward, startingOrder } = state;
+      const { phase, player, round, remaining, scores, humanHand, selectedIndex, finalRound, computerFeedback, reward, startingOrder, startingArenaCount } = state;
       const humanTurn = phase === 'turn' && player === 'human';
       get('cube-hand').hidden = !humanTurn;
       updateHand(humanHand, selectedIndex, humanTurn);
-      const opening = round === 1 && (phase === 'preparing' ||
-        (phase === 'turn' && player === startingOrder.player && remaining > TURN_SECONDS - 2));
+      const opening = phase === 'intro';
       const starting = get('starting-hands');
       if (opening && starting.hidden) {
+        get('starting-arena-count').textContent = startingArenaCount;
         get('starting-human-total').textContent = startingOrder.totals.human;
         get('starting-computer-total').textContent = startingOrder.totals.computer;
         get('starting-order').textContent = `${startingOrder.player === 'human' ? 'YOU START' : 'COMPUTER STARTS'} · ${startingOrder.byValue ? 'HIGHER TOTAL' : 'RANDOM DRAW'}`;
         starting.style.setProperty('--starting-colour', playerColours[startingOrder.player]);
+        starting.style.setProperty('--intro-duration', `${MATCH_INTRO_MS}ms`);
       }
       starting.hidden = !opening;
       get('round-label').textContent = `ROUND ${Math.min(round, 6)} / 6`;
@@ -312,7 +321,7 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
       get('computer-card').classList.toggle('active', phase === 'turn' && (player === 'computer' || finalRound));
       get('human-score').textContent = scores.human;
       get('computer-score').textContent = scores.computer;
-      get('turn-label').textContent = phase === 'preparing' ? 'GET READY' : phase === 'settling' ? 'CUBES SETTLING' : phase === 'finished' ? 'MATCH COMPLETE' : finalRound ? 'FINAL CLASH' : player === 'human' ? 'YOUR TURN' : 'COMPUTER TURN';
+      get('turn-label').textContent = phase === 'preparing' ? 'GET READY' : phase === 'intro' ? 'ARENA READY' : phase === 'settling' ? 'CUBES SETTLING' : phase === 'finished' ? 'MATCH COMPLETE' : finalRound ? 'FINAL CLASH' : player === 'human' ? 'YOUR TURN' : 'COMPUTER TURN';
       get('timer').innerHTML = phase === 'turn' ? `${Math.ceil(remaining)}<span>s</span>` : '—';
       const settling = phase === 'settling';
       const duel = settling && finalRound;

@@ -1,10 +1,11 @@
 import * as THREE from 'three/webgpu';
-import { attribute, bumpMap, float, normalView, positionWorld, smoothstep, texture, uniform, uv, vec2 } from 'three/tsl';
+import { attribute, bumpMap, float, mix, normalView, normalWorld, positionWorld, smoothstep, texture, uniform, uv, vec2, vec3 } from 'three/tsl';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { contactShadows, studioEnvironment } from './studio-lighting.js';
 import { createFallingCubes, isArenaCube, CUBE_SIZE, CUBE_RADIUS, PLATFORM_SIZE, PLATFORM_RADIUS, CLIFF_DEPTH } from './physics.js';
 import { CAMERA_TARGET_Y, aimedThrow, arenaSwipeTarget, ballisticVelocity, cameraDistance, classifyLauncherGesture, computerViewForTarget, countdownShake, launcherMarginForViewport, playerLauncherMarginForViewport, launcherPosition, opponentLauncherPosition, opponentThrowVelocity, recordDragMotion, rotateAroundY } from './throw-gesture.js';
 import { createGameUI } from './game-ui.js';
+import { createTakeoverEffects } from './takeover-effects.js';
 import { createMatch, draggedHandPosition, movingHandOffset, nearestHandIndex, TURN_SECONDS } from './match.js';
 import { createVictoryFireworks, createVictorySpread, victoryColumn, victoryCube, VICTORY_DURATION } from './victory.js';
 import fredokaUrl from '@fontsource/fredoka/files/fredoka-latin-700-normal.woff2?url';
@@ -15,6 +16,7 @@ import './style.css';
 const cubeFontReady = new FontFace('Cube Fredoka', `url(${fredokaUrl})`, { weight: '700' }).load()
   .then(font => { document.fonts.add(font); return true; })
   .catch(() => false);
+const NEUTRAL_COLUMN_COLOUR = '#6e777d';
 let canvas = document.getElementById('isometric');
 const simulation = await createFallingCubes(Math.random, { fireChance: 0 });
 let match;
@@ -26,6 +28,7 @@ let lastLeader = null;
 let playerColours = {};
 let computerAim;
 let victory;
+let victorySpread;
 const handMotion = { value: 0, target: 0, count: 0, active: false, dragging: false, dragStart: 0 };
 
 // One small atlas covers all six numerals and a blank tile for the initial pile.
@@ -84,12 +87,19 @@ function createScene() {
   rim.position.set(5, 8, -9);
   scene.add(fill, key, rim);
 
-  // One lit material lets the normals shade continuously across every rounded edge.
+  // The rounded column uses a frosted top and a more translucent reflective side.
   const columnFadeStart = uniform(-3);
   const columnFadeEnd = uniform(-10);
-  const platformMaterial = new THREE.MeshStandardNodeMaterial({ color: '#737373', roughness: .82,
-    metalness: .06, transparent: true, depthWrite: false });
-  platformMaterial.opacityNode = smoothstep(columnFadeEnd, columnFadeStart, positionWorld.y);
+  const platformMaterial = new THREE.MeshPhysicalNodeMaterial({ color: NEUTRAL_COLUMN_COLOUR, roughness: .3,
+    metalness: 0, transparent: true, depthWrite: true, alphaTest: .005 });
+  const topSurface = smoothstep(.12, .9, normalWorld.y);
+  const sideSurface = float(1).sub(topSurface);
+  const columnEdge = float(1).sub(normalView.z.abs()).pow(2);
+  platformMaterial.roughnessNode = mix(.28, .8, topSurface);
+  platformMaterial.specularIntensityNode = mix(.8, .12, topSurface);
+  platformMaterial.opacityNode = smoothstep(columnFadeEnd, columnFadeStart, positionWorld.y)
+    .mul(mix(.74, 1, topSurface).add(columnEdge.mul(.13).mul(sideSurface)));
+  platformMaterial.emissiveNode = vec3(.12, .16, .19).mul(columnEdge).mul(sideSurface);
   const platform = new THREE.Mesh(new RoundedBoxGeometry(PLATFORM_SIZE, CLIFF_DEPTH, PLATFORM_SIZE, 7, PLATFORM_RADIUS), platformMaterial);
   platform.position.y = -CLIFF_DEPTH / 2;
   platform.renderOrder = -1;
@@ -208,26 +218,49 @@ function createScene() {
   scene.add(opponentFlame);
   const cameraRight = new THREE.Vector3();
   const bodyFlames = new Map();
+  const takeoverEffects = createTakeoverEffects(scene);
+  const takeoverGlow = new THREE.Color();
+  material.emissiveNode = cubeMark.rgb.mul(attribute('takeoverGlow', 'vec3'));
+  // A second instance batch provides translucent faces and studio reflections.
+  // It becomes identical to the solid cube material as the colour wave fills it.
+  const glassFill = attribute('glassFill', 'float');
+  const glassness = float(1).sub(glassFill);
+  const glassEdge = float(1).sub(normalView.z.abs()).pow(2);
+  const glassMaterial = new THREE.MeshPhysicalNodeMaterial({
+    color: '#ffffff', roughness: .23, metalness: 0, transparent: true, depthWrite: false,
+  });
+  glassMaterial.roughnessNode = mix(.23, .93, glassFill);
+  glassMaterial.specularIntensityNode = mix(.85, .08, glassFill);
+  glassMaterial.opacityNode = mix(.68, 1, glassFill).add(glassEdge.mul(.18).mul(glassness));
+  glassMaterial.emissiveNode = vec3(.30, .35, .40).mul(glassEdge).mul(glassness);
   const spillColour = new THREE.Color();
   const celebrationAxis = new THREE.Vector3(1, 1, 1).normalize();
   const transform = new THREE.Object3D();
   const colour = new THREE.Color();
   let capacity = Math.max(64, simulation.bodies.length);
   let cubes;
+  let glassCubes;
+  let glassFills;
   let numbers;
+  let takeoverColours;
   let contacts;
 
   function allocateBatches() {
     if (cubes) {
-      scene.remove(cubes, contacts.mesh);
+      scene.remove(cubes, glassCubes, contacts.mesh);
       cubes.dispose();
       cubes.geometry.dispose();
+      glassCubes.dispose();
+      glassCubes.geometry.dispose();
       contacts.dispose();
     }
     const cubeGeometry = geometry.clone();
     numbers = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1);
     numbers.setUsage(THREE.DynamicDrawUsage);
     cubeGeometry.setAttribute('cubeNumber', numbers);
+    takeoverColours = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
+    takeoverColours.setUsage(THREE.DynamicDrawUsage);
+    cubeGeometry.setAttribute('takeoverGlow', takeoverColours);
     cubes = new THREE.InstancedMesh(cubeGeometry, material, capacity);
     cubes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     cubes.setColorAt(0, colour.set('#303030'));
@@ -237,6 +270,21 @@ function createScene() {
     cubes.frustumCulled = false;
     cubes.count = 0;
     scene.add(cubes);
+    const glassGeometry = geometry.clone();
+    glassFills = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1);
+    glassFills.setUsage(THREE.DynamicDrawUsage);
+    glassGeometry.setAttribute('glassFill', glassFills);
+    glassCubes = new THREE.InstancedMesh(glassGeometry, glassMaterial, capacity);
+    glassCubes.name = 'neutral-glass-cubes';
+    glassCubes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    glassCubes.setColorAt(0, colour.set('#46535b'));
+    glassCubes.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    glassCubes.castShadow = true;
+    glassCubes.receiveShadow = true;
+    glassCubes.frustumCulled = false;
+    glassCubes.count = 0;
+    glassCubes.renderOrder = 2;
+    scene.add(glassCubes);
     contacts = contactShadows(capacity, CUBE_SIZE, PLATFORM_SIZE);
     scene.add(contacts.mesh);
   }
@@ -248,7 +296,6 @@ function createScene() {
       capacity = Math.max(capacity * 2, simulation.bodies.length);
       allocateBatches();
     }
-    cubes.count = simulation.bodies.length;
     const column = victory ? victoryColumn(victory.elapsed) : { scale: 1, top: 0 };
     platform.scale.set(column.scale, column.scale, column.scale);
     platform.position.y = column.top - CLIFF_DEPTH * column.scale / 2;
@@ -263,6 +310,7 @@ function createScene() {
     const rewardingComputer = reward && match.state.player === 'computer';
     const showOpponent = match?.state.phase === 'turn' && match.state.finalRound;
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (takeoverEffects.active) takeoverEffects.update(time, reducedMotion);
     const rewardAge = reward ? time - reward.startedAt : 0;
     const emberProgress = reducedMotion ? 1 : THREE.MathUtils.clamp((rewardAge - 130) / 420, 0, 1);
     const rewardPulse = reducedMotion ? 0 : Math.sin(Math.PI * THREE.MathUtils.clamp((rewardAge - 550) / 350, 0, 1));
@@ -275,14 +323,15 @@ function createScene() {
     const handMoving = showHand && (handMotion.dragging || Math.abs(handMotion.target - handMotion.value) > .001);
     launcher.visible = match?.state.phase === 'turn' && !handMoving;
     if (launcher.visible && simulation.readyFire) fireSources.push({ position: launcher.position, colour: simulation.readyColour });
-    const positions = simulation.bodies.map((body, index) => {
-      const celebration = victory?.positions.get(body.handle);
-      const position = celebration ? victoryCube(victory.elapsed, celebration.index, celebration.position) : body.translation();
+    let solidCount = 0;
+    const glassEntries = [];
+    function paintCube(body, position, celebration, fill, index) {
       transform.position.copy(position);
       transform.quaternion.copy(body.rotation());
       if (celebration) transform.rotateOnAxis(celebrationAxis, position.spin);
       transform.updateMatrix();
-      cubes.setMatrixAt(index, transform.matrix);
+      const batch = fill < 1 ? glassCubes : cubes;
+      batch.setMatrixAt(index, transform.matrix);
       colour.copy(body.userData.colour);
       let intensity = 0;
       for (const source of fireSources) {
@@ -290,13 +339,44 @@ function createScene() {
         const candidate = distance > .05 ? .12 * Math.max(0, 1 - distance / 2) : 0;
         if (candidate > intensity) { intensity = candidate; spillColour.copy(source.colour); }
       }
-      cubes.setColorAt(index, colour.lerp(spillColour, intensity));
-      numbers.setX(index, body.userData.number);
+      batch.setColorAt(index, colour.lerp(spillColour, intensity));
+      if (fill < 1) glassFills.setX(index, fill);
+      else {
+        numbers.setX(index, body.userData.number);
+        takeoverEffects.glow(body, time, takeoverGlow, reducedMotion || Boolean(victory));
+        takeoverColours.setXYZ(index, takeoverGlow.r, takeoverGlow.g, takeoverGlow.b);
+      }
+    }
+    const positions = simulation.bodies.map(body => {
+      const celebration = victory?.positions.get(body.handle);
+      const position = celebration ? victoryCube(victory.elapsed, celebration.index, celebration.position) : body.translation();
+      const state = body.userData;
+      // Use the same easing as the existing colour wave, including victory.
+      const fill = state.player !== null ? 1 : victorySpread ? victorySpread.progressFor(body) : THREE.MathUtils.smoothstep(state.pendingWave?.player ? state.progress : 0, 0, 1);
+      if (fill < 1) {
+        const depth = flameBehind.x * position.x + flameBehind.y * position.y + flameBehind.z * position.z;
+        glassEntries.push({ body, position, celebration, fill, depth });
+      } else paintCube(body, position, celebration, 1, solidCount++);
       return position;
     });
-    cubes.instanceMatrix.needsUpdate = true;
-    cubes.instanceColor.needsUpdate = true;
-    numbers.needsUpdate = true;
+    // Three sorts transparent meshes, so sort the individual glass instances here.
+    glassEntries.sort((a, b) => b.depth - a.depth);
+    glassEntries.forEach(({ body, position, celebration, fill }, index) => paintCube(body, position, celebration, fill, index));
+    cubes.count = solidCount;
+    glassCubes.count = glassEntries.length;
+    cubes.visible = solidCount > 0;
+    glassCubes.visible = glassEntries.length > 0;
+    if (solidCount) {
+      cubes.instanceMatrix.needsUpdate = true;
+      cubes.instanceColor.needsUpdate = true;
+      numbers.needsUpdate = true;
+      takeoverColours.needsUpdate = true;
+    }
+    if (glassEntries.length) {
+      glassCubes.instanceMatrix.needsUpdate = true;
+      glassCubes.instanceColor.needsUpdate = true;
+      glassFills.needsUpdate = true;
+    }
     contacts.mesh.visible = !victory || victory.elapsed < 1.98;
     contacts.mesh.position.y = column.top;
     contacts.update(positions);
@@ -382,11 +462,11 @@ function createScene() {
       }
     }
   }
-  return { scene, camera, key, sync, launcher, columnFadeStart, columnFadeEnd, platformMaterial };
+  return { scene, camera, key, sync, launcher, columnFadeStart, columnFadeEnd, platformMaterial, takeoverEffects };
 }
 
-let { scene, camera, key, sync, launcher, columnFadeStart, columnFadeEnd, platformMaterial } = createScene();
-const neutralColumn = new THREE.Color('#737373');
+let { scene, camera, key, sync, launcher, columnFadeStart, columnFadeEnd, platformMaterial, takeoverEffects } = createScene();
+const neutralColumn = new THREE.Color(NEUTRAL_COLUMN_COLOUR);
 const targetColumn = neutralColumn.clone();
 let sceneDisposed = false;
 let viewTop = 6.9;
@@ -515,6 +595,7 @@ function animate(timestamp) {
     needsRender = true;
   }
   match?.tick(timestamp);
+  if (takeoverEffects.active) needsRender = true;
   if (handMotion.active && Math.abs(handMotion.target - handMotion.value) > .001) {
     handMotion.value += (handMotion.target - handMotion.value) * (1 - Math.exp(-12 * Math.min(delta, .1)));
     if (Math.abs(handMotion.target - handMotion.value) <= .001) handMotion.value = handMotion.target;
@@ -523,7 +604,7 @@ function animate(timestamp) {
   let completedVictory;
   if (victory && !victory.finished) {
     victory.elapsed = Math.min(VICTORY_DURATION, victory.elapsed + Math.max(0, Math.min(delta, .1)));
-    victory.spread.update(victory.elapsed);
+    victorySpread.update(victory.elapsed);
     victory.fireworks.update(victory.elapsed);
     needsRender = true;
     if (victory.elapsed >= VICTORY_DURATION) {
@@ -708,6 +789,10 @@ function startMatch(humanColour) {
   ui.start(humanColour, computerColour);
   match = createMatch({ simulation, humanColour, computerColour, difficulty: Math.min(2, Math.floor(winStreak / 2)),
     onAutomaticThrow: automaticThrow,
+    onTakeover(event, now) {
+      if (!simulation.bodies.includes(event.body) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      takeoverEffects.trigger(event.body, now);
+    },
     onChange(state) {
       const humanTurn = state.phase === 'turn' && state.player === 'human';
       if (humanTurn) {
@@ -731,7 +816,7 @@ function startMatch(humanColour) {
         document.body.style.setProperty('--leader-opacity', leader ? '.18' : '0');
       }
       const rival = state.computerFeedback;
-      const uiState = `${state.phase}:${state.player}:${state.round}:${Math.ceil(state.remaining)}:${state.count}:${state.shotContacted}:${state.shotLanded}:${state.fullSpread}:${state.bigHit}:${state.knockouts}:${state.reward?.number}:${rival?.count}:${rival?.shotContacted}:${rival?.shotLanded}:${rival?.fullSpread}:${rival?.bigHit}:${rival?.knockouts}:${state.scores.human}:${state.scores.computer}:${state.selectedIndex}:${state.humanHand.length}`;
+      const uiState = `${state.phase}:${state.player}:${state.round}:${Math.ceil(state.remaining)}:${state.count}:${state.shotContacted}:${state.shotLanded}:${state.fullSpread}:${state.bigHit}:${state.takeovers}:${state.knockouts}:${state.reward?.number}:${rival?.count}:${rival?.shotContacted}:${rival?.shotLanded}:${rival?.fullSpread}:${rival?.bigHit}:${rival?.takeovers}:${rival?.knockouts}:${state.scores.human}:${state.scores.computer}:${state.selectedIndex}:${state.humanHand.length}`;
       if (uiState !== lastMatchUi) { lastMatchUi = uiState; ui.update(state); }
       const ready = `${state.phase}:${state.player}:${simulation.readyNumber}:${simulation.readyFire}:${state.selectedIndex}:${state.humanHand.length}:${state.reward?.number}:${state.computerCube?.number}`;
       if (ready !== lastReadyCube) { lastReadyCube = ready; needsRender = true; }
@@ -753,15 +838,16 @@ function startMatch(humanColour) {
       }
     },
     onFinish(result) {
+      takeoverEffects.clear();
       const { winner } = result;
       try {
         const nextStreak = winner === 'human' ? winStreak + 1 : winner === 'computer' ? 0 : winStreak;
         localStorage.setItem('inkclash-win-streak', String(nextStreak));
       } catch { /* The game also works without persistent storage. */ }
       const colour = winner ? playerColours[winner] : playerColours;
-      const spread = createVictorySpread(simulation.bodies, winner, colour);
+      victorySpread = createVictorySpread(simulation.bodies, winner, colour);
       if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        spread.update(VICTORY_DURATION);
+        victorySpread.update(VICTORY_DURATION);
         needsRender = true;
         ui.finish(result);
         return;
@@ -770,7 +856,7 @@ function startMatch(humanColour) {
         const { x, y, z } = body.translation();
         return [body.handle, { position: { x, y, z }, index }];
       }));
-      victory = { result, elapsed: 0, spread, positions, finished: false,
+      victory = { result, elapsed: 0, positions, finished: false,
         fireworks: createVictoryFireworks(canvas, winner ? colour : [playerColours.human, playerColours.computer]) };
       needsRender = true;
     },
@@ -831,7 +917,7 @@ function freshCanvas() {
   canvas = next;
   // A fresh scene also clears the shadow nodes cached by the previous GPU backend.
   gesture = undefined;
-  ({ scene, camera, key, sync, launcher, columnFadeStart, columnFadeEnd, platformMaterial } = createScene());
+  ({ scene, camera, key, sync, launcher, columnFadeStart, columnFadeEnd, platformMaterial, takeoverEffects } = createScene());
   sceneDisposed = false;
 }
 
@@ -925,6 +1011,7 @@ function dispose() {
   renderer?.setAnimationLoop(null);
   victory?.fireworks.dispose();
   victory = undefined;
+  victorySpread = undefined;
   simulation.dispose();
   ui?.dispose();
   document.body.style.removeProperty('--leader-colour');
@@ -946,6 +1033,7 @@ function dispose() {
 function disposeScene() {
   if (sceneDisposed) return;
   sceneDisposed = true;
+  takeoverEffects.clear();
   const geometries = new Set();
   const materials = new Set(scene.userData.flameTemplates ?? []);
   const instances = [];

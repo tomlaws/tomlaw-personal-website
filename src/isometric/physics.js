@@ -12,7 +12,7 @@ const STEP = 1 / 60;
 const SIMULATION_SPEED = 1.2;
 const GRAVITY = 15;
 const COLOUR_DURATION = .85;
-const BLACK = new Color('#303030');
+const NEUTRAL_COLOUR = new Color('#46535b');
 let initialization;
 
 export function isArenaCube(body) {
@@ -134,7 +134,7 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
     const duration = (Math.sqrt(downward ** 2 + 2 * GRAVITY * (height - .5)) - downward) / GRAVITY;
     const travel = duration * (edgeLaunch ? .55 : 1);
     createBody({ x: targetX - vx * travel, y: height, z: targetZ - vz * travel },
-      { x: vx, y: -downward, z: vz }, 1.2, BLACK, 0, randomRotation(random));
+      { x: vx, y: -downward, z: vz }, 1.2, NEUTRAL_COLOUR, 0, randomRotation(random));
     initialLaunched++;
   }
 

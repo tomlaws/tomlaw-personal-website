@@ -1,6 +1,7 @@
 import { isArenaCube, isFallingAway, PLATFORM_SIZE } from './physics.js';
 
 export const TURN_SECONDS = 15;
+export const MATCH_INTRO_MS = 2000;
 export const TURN_SETTLE_MS = 550;
 export const FIRE_REWARD_MS = 950;
 const BIG_HIT_THRESHOLD = 4;
@@ -44,7 +45,7 @@ export function matchResult(bodies) {
 }
 
 function emptyFeedback() {
-  return { count: 0, knockouts: 0, shotContacted: false, shotLanded: false, fullSpread: false, bigHit: false, reward: null };
+  return { count: 0, takeovers: 0, knockouts: 0, shotContacted: false, shotLanded: false, fullSpread: false, bigHit: false, reward: null };
 }
 
 function upgradeFireCube(hand, now) {
@@ -109,7 +110,7 @@ export function chooseComputerShot(bodies, hand, difficulty = 0, random = Math.r
     y: choice.position.y + 1, z: clamp(choice.position.z + (random() - .5) * jitter) } };
 }
 
-export function createMatch({ simulation, humanColour, computerColour, onChange, onFinish, onAutomaticThrow, random = Math.random, startingRandom = random, difficulty = 0 }) {
+export function createMatch({ simulation, humanColour, computerColour, onChange, onFinish, onAutomaticThrow, onTakeover = () => {}, random = Math.random, startingRandom = random, difficulty = 0 }) {
   const colours = { human: humanColour, computer: computerColour };
   const decks = createRandomHands(random);
   const total = hand => hand.reduce((sum, cube) => sum + cube.number, 0);
@@ -120,13 +121,14 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
   const state = { phase: 'preparing', player: firstPlayer, round: 1, remaining: TURN_SECONDS,
     scores: { human: 0, computer: 0 }, deadline: 0, computerAt: 0,
     humanHand: decks.human, selectedIndex: 2, ...emptyFeedback(),
-    startingOrder: { player: firstPlayer, totals, byValue },
+    startingOrder: { player: firstPlayer, totals, byValue }, startingArenaCount: null,
     finalRound: false, computerTarget: null, computerCube: null, computerFeedback: null, winner: null };
   let readyIndex = 0;
   let finished = false;
   let activeShots = [];
   let watchedCubes = new Map();
   let settledSince = null;
+  let introUntil = 0;
   function startTurn(now) {
     state.phase = 'turn';
     state.remaining = TURN_SECONDS;
@@ -168,10 +170,15 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
     else { state.player = firstPlayer; state.round++; }
     startTurn(now);
   }
-  function updateShot(shot, conversions) {
+  function updateShot(shot, conversions, now) {
     const { feedback, player, id, number } = shot;
     for (const event of conversions) {
-      if (event.shotId === id && event.player === player) feedback.count++;
+      if (event.shotId !== id || event.player !== player) continue;
+      feedback.count++;
+      if (event.previousPlayer === (player === 'human' ? 'computer' : 'human')) {
+        feedback.takeovers++;
+        onTakeover(event, now);
+      }
     }
     if (!feedback.fullSpread && feedback.count >= number) feedback.fullSpread = true;
     if (!feedback.bigHit && feedback.count >= BIG_HIT_THRESHOLD) feedback.bigHit = true;
@@ -231,10 +238,14 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
       state.scores = arenaOwnership(simulation.bodies);
       const settled = (state.phase === 'preparing' || state.phase === 'settling') && simulation.arenaSettled;
       if (state.phase === 'settling') {
-        for (const shot of activeShots) updateShot(shot, conversions);
+        for (const shot of activeShots) updateShot(shot, conversions, now);
         updateKnockouts(now, settled);
       }
-      if (state.phase === 'preparing' && settled) startTurn(now);
+      if (state.phase === 'preparing' && settled) {
+        state.startingArenaCount = simulation.bodies.filter(isArenaCube).length;
+        state.phase = 'intro';
+        introUntil = now + MATCH_INTRO_MS;
+      } else if (state.phase === 'intro' && now >= introUntil) startTurn(now);
       else if (state.phase === 'settling') {
         if (!settled) settledSince = null;
         else if (settledSince === null) {

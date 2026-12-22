@@ -59,13 +59,16 @@ export function createVictorySpread(bodies, winner, colour) {
       distance: player === 'computer' && !winner ? computerDistance : humanDistance };
   });
   const maxDistance = Math.max(1, ...entries.map(entry => entry.distance));
+  const progress = new Map();
   for (const entry of entries) entry.start = .1 + (SPREAD_END - FADE_DURATION - .1) * entry.distance / maxDistance;
   return {
+    progressFor(body) { return progress.get(body) ?? 0; },
     update(time) {
       for (const entry of entries) {
-        const t = Math.max(0, Math.min(1, (time - entry.start) / FADE_DURATION));
+        const t = smooth((time - entry.start) / FADE_DURATION);
+        progress.set(entry.body, t);
         if (t >= 1) entry.body.userData.colour.copy(entry.target);
-        else entry.body.userData.colour.lerpColors(entry.from, entry.target, t * t * (3 - 2 * t));
+        else entry.body.userData.colour.lerpColors(entry.from, entry.target, t);
       }
     },
   };

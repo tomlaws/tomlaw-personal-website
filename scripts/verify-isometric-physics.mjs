@@ -132,7 +132,7 @@ function settle(onFrame = () => {}) {
 try {
   settle();
   assert.ok(simulation.bodies.length > 0 && simulation.bodies.length < CUBE_COUNT, 'Some cubes fall from the initial cliff');
-  assert.ok(simulation.bodies.every(body => body.userData.generation === 0 && body.userData.number === 0), 'Initial cubes are black and unnumbered');
+  assert.ok(simulation.bodies.every(body => body.userData.generation === 0 && body.userData.number === 0 && body.userData.player === null), 'Initial cubes are neutral and unnumbered');
   const origin = { x: 4.6, y: .8, z: 4.6 };
   assert.equal(simulation.addBlock(null, origin), false, 'Tapping cannot add a cube');
   assert.equal(simulation.active, false);
