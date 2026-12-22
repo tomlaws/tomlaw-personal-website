@@ -16,7 +16,7 @@ const cubeFontReady = new FontFace('Cube Fredoka', `url(${fredokaUrl})`, { weigh
   .then(font => { document.fonts.add(font); return true; })
   .catch(() => false);
 let canvas = document.getElementById('isometric');
-const simulation = await createFallingCubes();
+const simulation = await createFallingCubes(Math.random, { fireChance: 0 });
 let match;
 let ui;
 let lastMatchView = '';
@@ -731,7 +731,7 @@ function startMatch(humanColour) {
         document.body.style.setProperty('--leader-opacity', leader ? '.18' : '0');
       }
       const rival = state.computerFeedback;
-      const uiState = `${state.phase}:${state.player}:${state.round}:${Math.ceil(state.remaining)}:${state.count}:${state.shotContacted}:${state.shotLanded}:${state.fullSpread}:${state.bigHit}:${state.reward?.number}:${rival?.count}:${rival?.shotContacted}:${rival?.shotLanded}:${rival?.fullSpread}:${rival?.bigHit}:${state.scores.human}:${state.scores.computer}:${state.selectedIndex}:${state.humanHand.length}`;
+      const uiState = `${state.phase}:${state.player}:${state.round}:${Math.ceil(state.remaining)}:${state.count}:${state.shotContacted}:${state.shotLanded}:${state.fullSpread}:${state.bigHit}:${state.knockouts}:${state.reward?.number}:${rival?.count}:${rival?.shotContacted}:${rival?.shotLanded}:${rival?.fullSpread}:${rival?.bigHit}:${rival?.knockouts}:${state.scores.human}:${state.scores.computer}:${state.selectedIndex}:${state.humanHand.length}`;
       if (uiState !== lastMatchUi) { lastMatchUi = uiState; ui.update(state); }
       const ready = `${state.phase}:${state.player}:${simulation.readyNumber}:${simulation.readyFire}:${state.selectedIndex}:${state.humanHand.length}:${state.reward?.number}:${state.computerCube?.number}`;
       if (ready !== lastReadyCube) { lastReadyCube = ready; needsRender = true; }

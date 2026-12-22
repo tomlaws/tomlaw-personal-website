@@ -65,17 +65,18 @@ body::before {
 .turn-status .round-label { color: #a5a5ae; font-size: 8px; letter-spacing: .12em; }
 .turn-status strong { display: block; font: 700 26px/.9 'Cube Fredoka', system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 .turn-status strong span { margin-left: 2px; font: 700 10px/1 'DM Sans', system-ui, sans-serif; color: #a5a5ae; }
-.opening-bonus { position: absolute; top: 29%; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); }
-.opening-bonus-card { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border: 1px solid var(--opening-colour); border-radius: 14px; background: #111114ed; color: #fff; box-shadow: 0 4px 0 #0005, 0 0 22px color-mix(in srgb, var(--opening-colour) 38%, transparent); animation: opening-pop 350ms ease-out both; }
-.opening-bonus-card > span { font: 700 clamp(9px, 2vw, 12px)/1.15 'Cube Fredoka', system-ui, sans-serif; letter-spacing: .04em; }
-.opening-bonus-card strong { display: flex; align-items: center; gap: 5px; font: 700 18px/1 'Cube Fredoka', system-ui, sans-serif; color: var(--opening-colour); }
-.opening-before { opacity: .65; }
-.opening-after { padding: 4px 8px; border-radius: 6px; background: var(--opening-colour); color: var(--opening-ink); animation: opening-number 400ms 100ms ease-out both; }
-@keyframes opening-pop { 0% { opacity: 0; transform: translateY(8px) scale(.85); } 70% { opacity: 1; transform: translateY(-2px) scale(1.04); } 100% { opacity: 1; transform: none; } }
-@keyframes opening-number { 0% { opacity: 0; transform: scale(.55) rotate(-14deg); } 80% { opacity: 1; transform: scale(1.22) rotate(4deg); } 100% { opacity: 1; transform: none; } }
-.hand-cube-target.opening-upgrade::before { content: ''; position: absolute; inset: -5px; border: 2px solid var(--your-colour); border-radius: 50%; box-shadow: 0 0 18px var(--your-colour); pointer-events: none; animation: opening-highlight 850ms 150ms ease-out both; }
-@keyframes opening-highlight { 0% { transform: scale(.75); opacity: 0; } 35% { transform: scale(1.1); opacity: 1; } 100% { transform: scale(1.45); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .opening-bonus-card, .opening-after, .hand-cube-target.opening-upgrade::before { animation: none; } }
+.starting-hands { position: absolute; top: 112px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); text-align: center; }
+.starting-hands-card { display: grid; gap: 7px; padding: 10px 16px; border: 1px solid color-mix(in srgb, var(--starting-colour) 55%, transparent); border-radius: 13px; background: #111114ed; box-shadow: 0 4px 18px #0005; }
+.starting-hands-card small { color: #aaaab1; font: 700 9px/1 ui-monospace, monospace; letter-spacing: .09em; }
+.starting-totals { display: flex; justify-content: center; align-items: center; gap: 20px; font: 700 10px/1 'DM Sans', system-ui, sans-serif; }
+.starting-totals span:first-child { color: var(--your-colour); }
+.starting-totals span:last-child { color: var(--computer-colour); }
+.starting-totals b { margin-left: 4px; font: 700 20px/1 'Cube Fredoka', system-ui, sans-serif; }
+.starting-hands-card > strong { color: var(--starting-colour); font: 700 10px/1.2 'DM Sans', system-ui, sans-serif; letter-spacing: .03em; }
+@media (prefers-reduced-motion: no-preference) {
+  .starting-hands-card { animation: starting-hands-appear .3s ease-out both; }
+  @keyframes starting-hands-appear { from { opacity: 0; transform: translateY(-6px) scale(.95); } to { opacity: 1; transform: translateY(0) scale(1); } }
+}
 .shot-feedback { position: absolute; top: 29%; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 12px; width: max-content; max-width: calc(100% - 24px); }
 .gain { position: relative; transform: rotate(-3deg); padding: .18em .5em .2em; border: 2px solid rgba(255,255,255,.65); border-radius: .42em; background: var(--gain-colour); color: var(--gain-ink); box-shadow: 0 7px 0 rgba(0,0,0,.24), 0 8px 30px var(--gain-colour); font-family: 'Cube Fredoka', system-ui, sans-serif; font-size: clamp(32px, 6vw, 52px); font-weight: 700; line-height: 1; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
 .gain:empty { display: none; }
@@ -88,6 +89,7 @@ body::before {
 .shot-bonus b { padding: 3px 5px; border-radius: 5px; background: var(--gain-colour); color: var(--gain-ink); font-variant-numeric: tabular-nums; }
 .big-hit-bonus > span, .spread-bonus > span { font-size: 1.2em; text-shadow: 0 0 8px var(--gain-colour); }
 .landing-bonus > span { font-size: .9em; }
+.knockout-bonus > span { font-size: 1.35em; text-shadow: 0 0 10px var(--gain-colour); }
 .fire-unlocked { color: var(--gain-ink); background: var(--gain-colour); border-color: color-mix(in srgb, var(--gain-colour) 60%, #fff); box-shadow: 0 0 23px color-mix(in srgb, var(--gain-colour) 55%, transparent), 0 4px 0 #0005; }
 .fire-unlocked > span { color: var(--gain-ink); font-size: 1.25em; }
 .reward-ember { position: fixed; z-index: 3; left: 0; top: 0; width: 22px; height: 22px; border-radius: 50%; pointer-events: none; background: radial-gradient(circle, white 0%, var(--ember-colour) 35%, transparent 72%); filter: drop-shadow(0 0 8px var(--ember-colour)); will-change: transform; }
@@ -121,6 +123,7 @@ body::before {
 .setup-card button:hover { filter: brightness(1.12); }
 .setup-footnote { margin: 16px 0 0; text-align: center; color: #829ba5; font: 9px ui-monospace, monospace; letter-spacing: .1em; }
 .setup-footnote span { margin: 0 7px; }
+.setup-rule { display: block; margin-top: 8px; font: inherit; letter-spacing: .045em; }
 #setup-overlay .setup-card { color: #fff; background: #090909; border-color: rgba(255,255,255,.2); }
 #setup-overlay .eyebrow, #setup-overlay .setup-description, #setup-overlay .picker-controls label,
 #setup-overlay .setup-footnote, #setup-overlay .colour-error,
@@ -151,6 +154,7 @@ body::before {
 @media (max-width: 600px) {
   .shot-feedback.duel-human { left: 25%; }
   .shot-feedback.duel-computer { left: 75%; }
+  .starting-hands { top: 88px; }
   .match-bar { top: 12px; width: calc(100% - 20px); grid-template-columns: minmax(0, 1fr) 86px minmax(0, 1fr); gap: 5px; }
   .player-card { min-height: 66px; gap: 6px; padding: 9px 8px; border-radius: 14px; }
   .player-dot { width: 9px; height: 9px; border-width: 1px; border-radius: 3px; }

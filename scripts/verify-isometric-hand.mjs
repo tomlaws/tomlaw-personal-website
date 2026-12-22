@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createBalancedDecks, createMatch, draggedHandPosition, handOffset, movingHandOffset, nearestHandIndex, TURN_SECONDS, TURN_SETTLE_MS } from '../src/isometric/match.js';
+import { createRandomHands, createMatch, draggedHandPosition, handOffset, movingHandOffset, nearestHandIndex, TURN_SECONDS, TURN_SETTLE_MS } from '../src/isometric/match.js';
 import { shiftHandSelection } from '../src/isometric/game-ui.js';
 
 assert.equal(shiftHandSelection(0, -1, 6), 0, 'scrolling past the start stops at the first cube');
@@ -26,8 +26,7 @@ for (let count = 1; count <= 6; count++) for (let selected = 0; selected < count
 }
 
 const randomFromSeed = () => { let value = 87; return () => ((value = Math.imul(value, 1664525) + 1013904223 | 0) >>> 0) / 4294967296; };
-const expected = createBalancedDecks(randomFromSeed());
-expected.human.find(cube => cube.number === 1).number = 3;
+const expected = createRandomHands(randomFromSeed());
 const simulation = { active: false, shotId: 0, get shotIds() { return [this.shotId]; }, shotStatus() { return { contacted:false, landed:false }; }, get arenaSettled() { return !this.active; }, bodies: [],
   setReadyColour() {}, setReadyCube(number, fire) { this.ready = { number, fire }; },
   drainColourEvents() { return []; } };
@@ -57,7 +56,7 @@ const computerStart = timeout + 1 + TURN_SETTLE_MS;
 game.tick(computerStart);
 assert.equal(game.state.player, 'computer');
 assert.equal(game.selectCube(0), false, 'the computer turn cannot change the human hand');
-assert.ok(expected.computer.some(cube => cube.number === simulation.ready.number && cube.fire === simulation.ready.fire), 'the computer chooses from its balanced hand');
+assert.ok(expected.computer.some(cube => cube.number === simulation.ready.number && cube.fire === simulation.ready.fire), 'the computer chooses from its random hand');
 game.tick(computerStart + 1250);
 simulation.active = false;
 game.tick(computerStart + 1251);

@@ -1,9 +1,10 @@
-import { isArenaCube, PLATFORM_SIZE } from './physics.js';
+import { isArenaCube, isFallingAway, PLATFORM_SIZE } from './physics.js';
 
 export const TURN_SECONDS = 15;
 export const TURN_SETTLE_MS = 550;
 export const FIRE_REWARD_MS = 950;
 const BIG_HIT_THRESHOLD = 4;
+export const STARTING_TOTAL_THRESHOLD = 4;
 
 // The hand has fixed ends; moving beyond either end cannot wrap around.
 export function handOffset(index, selected, count) {
@@ -22,18 +23,9 @@ export function nearestHandIndex(position, count) {
   return Math.max(0, Math.min(count - 1, Math.round(position)));
 }
 
-export function createBalancedDecks(random = Math.random) {
-  const fireNumber = 2 + Math.floor(random() * 5);
-  const cubes = Array.from({ length: 6 }, (_, index) => ({ number: index + 1, fire: index + 1 === fireNumber }));
-  function shuffle() {
-    const deck = cubes.map(cube => ({ ...cube }));
-    for (let i = deck.length - 1; i > 0; i--) {
-      const j = Math.floor(random() * (i + 1));
-      [deck[i], deck[j]] = [deck[j], deck[i]];
-    }
-    return deck;
-  }
-  return { human: shuffle(), computer: shuffle() };
+export function createRandomHands(random = Math.random) {
+  const deal = () => Array.from({ length: 6 }, () => ({ number: 1 + Math.floor(random() * 6), fire: false }));
+  return { human: deal(), computer: deal() };
 }
 
 export function arenaOwnership(bodies) {
@@ -52,7 +44,7 @@ export function matchResult(bodies) {
 }
 
 function emptyFeedback() {
-  return { count: 0, shotContacted: false, shotLanded: false, fullSpread: false, bigHit: false, reward: null };
+  return { count: 0, knockouts: 0, shotContacted: false, shotLanded: false, fullSpread: false, bigHit: false, reward: null };
 }
 
 function upgradeFireCube(hand, now) {
@@ -97,8 +89,8 @@ export function chooseComputerShot(bodies, hand, difficulty = 0, random = Math.r
     const edgeRisk = Math.max(0, Math.max(Math.abs(position.x), Math.abs(position.z)) - (half - 1.15));
     hand.forEach((cube, index) => {
       const captures = Math.min(cube.number, cube.fire ? chained : direct);
-      const bigHit = captures >= BIG_HIT_THRESHOLD && hand.some(other => other !== cube && !other.fire && other.number > 1) ? .9 : 0;
-      const score = captures + bigHit - .18 * (cube.number - captures) - .35 * Number(cube.fire)
+      const knockoutReward = edgeTargets > 0 && hand.some(other => other !== cube && !other.fire && other.number > 1) ? .9 : 0;
+      const score = captures + knockoutReward - .18 * (cube.number - captures) - .35 * Number(cube.fire)
         - .7 * edgeRisk + .3 * edgeTargets;
       choices.push({ index, position, score });
     });
@@ -119,18 +111,21 @@ export function chooseComputerShot(bodies, hand, difficulty = 0, random = Math.r
 
 export function createMatch({ simulation, humanColour, computerColour, onChange, onFinish, onAutomaticThrow, random = Math.random, startingRandom = random, difficulty = 0 }) {
   const colours = { human: humanColour, computer: computerColour };
-  const decks = createBalancedDecks(random);
-  const firstPlayer = startingRandom() < .5 ? 'human' : 'computer';
-  const bonusIndex = decks[firstPlayer].findIndex(cube => cube.number === 1);
-  decks[firstPlayer][bonusIndex].number = 3;
-  const openingBonus = { player: firstPlayer, index: bonusIndex };
+  const decks = createRandomHands(random);
+  const total = hand => hand.reduce((sum, cube) => sum + cube.number, 0);
+  const totals = { human: total(decks.human), computer: total(decks.computer) };
+  const difference = totals.human - totals.computer;
+  const byValue = Math.abs(difference) >= STARTING_TOTAL_THRESHOLD;
+  const firstPlayer = (byValue ? difference > 0 : startingRandom() < .5) ? 'human' : 'computer';
   const state = { phase: 'preparing', player: firstPlayer, round: 1, remaining: TURN_SECONDS,
     scores: { human: 0, computer: 0 }, deadline: 0, computerAt: 0,
-    humanHand: decks.human, selectedIndex: 2, openingBonus, ...emptyFeedback(),
+    humanHand: decks.human, selectedIndex: 2, ...emptyFeedback(),
+    startingOrder: { player: firstPlayer, totals, byValue },
     finalRound: false, computerTarget: null, computerCube: null, computerFeedback: null, winner: null };
   let readyIndex = 0;
   let finished = false;
   let activeShots = [];
+  let watchedCubes = new Map();
   let settledSince = null;
   function startTurn(now) {
     state.phase = 'turn';
@@ -173,17 +168,30 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
     else { state.player = firstPlayer; state.round++; }
     startTurn(now);
   }
-  function updateShot(shot, conversions, now) {
+  function updateShot(shot, conversions) {
     const { feedback, player, id, number } = shot;
     for (const event of conversions) {
       if (event.shotId === id && event.player === player) feedback.count++;
     }
     if (!feedback.fullSpread && feedback.count >= number) feedback.fullSpread = true;
-    if (!feedback.bigHit && feedback.count >= BIG_HIT_THRESHOLD) {
-      feedback.bigHit = true;
-      feedback.reward = upgradeFireCube(decks[player], now);
-    }
+    if (!feedback.bigHit && feedback.count >= BIG_HIT_THRESHOLD) feedback.bigHit = true;
     feedback.shotContacted = simulation.shotStatus(id).contacted;
+  }
+  function updateKnockouts(now, settled) {
+    if (!watchedCubes.size) return;
+    const present = new Set(simulation.bodies);
+    for (const [body, owner] of watchedCubes) {
+      // A momentary excursion over the edge can recover. Award only a fall
+      // below the cliff lip or a cube that remains off the arena at settlement.
+      // Ownership at release determines whose cube was knocked out, even if
+      // the same shot recolours it on the way off the edge.
+      if (present.has(body) && !isFallingAway(body) && !(settled && !isArenaCube(body))) continue;
+      watchedCubes.delete(body);
+      const shot = activeShots.find(candidate => candidate.player !== owner);
+      if (!shot) continue;
+      shot.feedback.knockouts++;
+      if (shot.feedback.knockouts === 1) shot.feedback.reward = upgradeFireCube(decks[shot.player], now);
+    }
   }
   return {
     state,
@@ -209,6 +217,9 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
         state.computerFeedback = emptyFeedback();
         activeShots.push({ id: ids[1], number: opponent.number, player: 'computer', feedback: state.computerFeedback });
       }
+      watchedCubes = new Map(simulation.bodies.filter(body =>
+        (body.userData.player === 'human' || body.userData.player === 'computer') && isArenaCube(body) &&
+        activeShots.some(shot => shot.player !== body.userData.player)).map(body => [body, body.userData.player]));
       if (state.player === 'human') state.selectedIndex = Math.min(readyIndex, Math.max(0, decks.human.length - 1));
       state.phase = 'settling';
       state.remaining = 0;
@@ -218,12 +229,14 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
       if (finished) return;
       const conversions = simulation.drainColourEvents();
       state.scores = arenaOwnership(simulation.bodies);
+      const settled = (state.phase === 'preparing' || state.phase === 'settling') && simulation.arenaSettled;
       if (state.phase === 'settling') {
-        for (const shot of activeShots) updateShot(shot, conversions, now);
+        for (const shot of activeShots) updateShot(shot, conversions);
+        updateKnockouts(now, settled);
       }
-      if (state.phase === 'preparing' && simulation.arenaSettled) startTurn(now);
+      if (state.phase === 'preparing' && settled) startTurn(now);
       else if (state.phase === 'settling') {
-        if (!simulation.arenaSettled) settledSince = null;
+        if (!settled) settledSince = null;
         else if (settledSince === null) {
           settledSince = now;
           for (const shot of activeShots) shot.feedback.shotLanded = simulation.shotStatus(shot.id).landed;

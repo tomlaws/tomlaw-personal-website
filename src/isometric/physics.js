@@ -21,6 +21,10 @@ export function isArenaCube(body) {
     Math.abs(p.x) <= PLATFORM_SIZE / 2 + .35 && Math.abs(p.z) <= PLATFORM_SIZE / 2 + .35;
 }
 
+export function isFallingAway(body) {
+  return body.translation().y < -CUBE_SIZE && body.linvel().y <= 0;
+}
+
 function randomRotation(random) {
   const u = random();
   const a = 2 * Math.PI * random();
@@ -221,7 +225,7 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
   function arenaSettled() {
     if (queued.length || initialLaunched < CUBE_COUNT) return false;
     return bodies.every(body => body.userData.progress >= 1 && (body.isSleeping() ||
-      (body.translation().y < -CUBE_SIZE && body.linvel().y <= 0)));
+      isFallingAway(body)));
   }
 
   function finishStalledWaves() {
