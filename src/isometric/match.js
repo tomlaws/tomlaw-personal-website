@@ -1,4 +1,5 @@
 import { isArenaCube, isFallingAway, PLATFORM_SIZE } from './physics.js';
+import { SPARK_FULL_HOLD_MS, sparkArrivalOffset } from './spark-timing.js';
 
 export const TURN_SECONDS = 15;
 export const MATCH_ROUNDS = 8;
@@ -118,7 +119,7 @@ export function chooseComputerShot(bodies, hand, difficulty = 0, random = Math.r
     const edgeRisk = Math.max(0, Math.max(Math.abs(position.x), Math.abs(position.z)) - (half - 1.15));
     hand.forEach((cube, index) => {
       const captures = Math.min(cube.number, cube.fire ? chained : direct);
-      const earnsFire = fireProgress + cube.number >= FIRE_COLOUR_THRESHOLD;
+      const earnsFire = fireProgress + cube.number - captures >= FIRE_COLOUR_THRESHOLD;
       const fireReward = earnsFire && hand.some(other => other !== cube && !other.fire && other.number > 1) ? .9 : 0;
       const score = captures + fireReward - .18 * (cube.number - captures) - .35 * Number(cube.fire)
         - .7 * edgeRisk + .3 * edgeTargets;
@@ -190,7 +191,6 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
     startTurn(now);
   }
   function addSpark(player, amount, feedback, now) {
-    if (amount <= 0) return;
     state.fireProgress[player] += amount;
     while (state.fireProgress[player] >= FIRE_COLOUR_THRESHOLD) {
       const reward = upgradeFireCube(decks[player], now, random);
@@ -212,7 +212,6 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
           !event.body || shot.captured.has(event.body)) continue;
       shot.captured.add(event.body);
       feedback.count++;
-      addSpark(player, 1, feedback, now);
       if (event.previousPlayer === (player === 'human' ? 'computer' : 'human')) {
         feedback.takeovers++;
         onTakeover(event, now);
@@ -290,17 +289,42 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
               // Derive the remainder from the throw budget so it survives removal.
               const amount = Math.max(0, shot.number - shot.captured.size);
               const duration = amount ? Math.max(0, sparkTransferDuration()) : 0;
-              shot.unusedTransfer = { amount, startedAt: now, duration };
-              if (duration > 0) onSparkTransfer({ player: shot.player, amount, duration, origin: shot.lastPosition ?? shot.launchOrigin });
+              const progress = state.fireProgress[shot.player];
+              const canWrap = decks[shot.player].some(cube => !cube.fire && cube.number > 1);
+              shot.unusedTransfer = { amount, startedAt: now, duration, progress, canWrap, credited: 0, unlockAt: null };
+              if (duration > 0) onSparkTransfer({ player: shot.player, amount, duration,
+                progress, canWrap,
+                origin: shot.lastPosition ?? shot.launchOrigin });
             }
           }
         }
         for (const shot of activeShots) {
           const transfer = shot.unusedTransfer;
-          if (!shot.unusedCredited && transfer && now - transfer.startedAt >= transfer.duration) {
+          if (shot.unusedCredited || !transfer) continue;
+          if (!transfer.duration) {
             addSpark(shot.player, transfer.amount, shot.feedback, now);
             shot.unusedCredited = true;
+            continue;
           }
+          while (transfer.credited < transfer.amount) {
+            if (transfer.unlockAt !== null) {
+              if (now < transfer.unlockAt) break;
+              addSpark(shot.player, 0, shot.feedback, now);
+              transfer.unlockAt = null;
+            }
+            const arrival = transfer.startedAt + transfer.duration +
+              sparkArrivalOffset(transfer.credited, transfer.progress, transfer.canWrap, FIRE_COLOUR_THRESHOLD);
+            if (now < arrival) break;
+            state.fireProgress[shot.player]++;
+            transfer.credited++;
+            if (transfer.canWrap && state.fireProgress[shot.player] === FIRE_COLOUR_THRESHOLD)
+              transfer.unlockAt = arrival + SPARK_FULL_HOLD_MS;
+          }
+          if (transfer.credited === transfer.amount && transfer.unlockAt !== null && now >= transfer.unlockAt) {
+            addSpark(shot.player, 0, shot.feedback, now);
+            transfer.unlockAt = null;
+          }
+          if (transfer.credited === transfer.amount && transfer.unlockAt === null) shot.unusedCredited = true;
         }
         if (settled && settledSince !== null && now - settledSince >= TURN_SETTLE_MS &&
             activeShots.every(shot => shot.unusedCredited && (!shot.feedback.reward || now - shot.feedback.reward.startedAt >= FIRE_REWARD_MS))) nextTurn(now);

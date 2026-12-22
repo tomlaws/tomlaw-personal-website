@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createMatch, FIRE_COLOUR_THRESHOLD, FIRE_REWARD_MS, MATCH_INTRO_MS, SPARK_TRANSFER_MS, TURN_SETTLE_MS } from '../src/isometric/match.js';
 import { createFallingCubes } from '../src/isometric/physics.js';
+import { SPARK_FULL_HOLD_MS, SPARK_STAGGER_MS } from '../src/isometric/spark-timing.js';
 
 function fixture(number = 2, { fire = false, landed = true, transferDuration = 0, onTransfer = () => {}, origin } = {}) {
   let events = [];
@@ -32,24 +33,23 @@ function fixture(number = 2, { fire = false, landed = true, transferDuration = 0
 }
 
 assert.equal(FIRE_COLOUR_THRESHOLD, 8);
-const a = fixture();
-a.shoot([null, 'computer', null]);
-assert.deepEqual(a.game.state.fireProgress, { human: 3, computer: 0 });
+const a = fixture(6);
+a.shoot([null, 'computer']);
+assert.deepEqual(a.game.state.fireProgress, { human: 0, computer: 0 });
 a.next();
-a.shoot([null, 'human']);
-assert.deepEqual(a.game.state.fireProgress, { human: 3, computer: 2 }, 'Each player retains separate progress');
+a.shoot([null]);
+assert.deepEqual(a.game.state.fireProgress, { human: 4, computer: 0 });
 a.next();
-a.shoot(['computer', null, null, null, null, null]);
-assert.deepEqual(a.game.state.fireProgress, { human: 1, computer: 2 }, 'Progress survives turns and carries excess');
+a.shoot(['computer']);
+assert.deepEqual(a.game.state.fireProgress, { human: 4, computer: 5 }, 'Each player retains separate progress');
+a.settle();
+assert.deepEqual(a.game.state.fireProgress, { human: 1, computer: 5 }, 'Unused points earn a reward and carry excess');
 assert.equal(a.game.state.humanHand.filter(cube => cube.fire).length, 1);
 
-const b = fixture();
-b.shoot(Array(16).fill(null));
-assert.equal(b.game.state.fireProgress.human, 0);
-assert.equal(b.game.state.humanHand.filter(cube => cube.fire).length, 2, 'Each full eight earns a separate upgrade');
-
 const c = fixture(1);
-c.shoot(Array(8).fill(null));
+c.game.state.fireProgress.human = 7;
+c.shoot([]);
+c.settle();
 assert.equal(c.game.state.reward, null, 'A number-one cube cannot become fire');
 assert.equal(c.game.state.fireProgress.human, 8, 'Progress is retained if no eligible cube remains');
 
@@ -67,41 +67,55 @@ missed.settle();
 assert.deepEqual(missed.game.state.fireProgress, { human: 6, computer: 6 }, 'The computer also receives unused charge');
 missed.next();
 missed.shoot(['computer', null]);
-assert.equal(missed.game.state.fireProgress.human, 0, 'Completed colourings can fill the Spark meter during the throw');
-assert.ok(missed.game.state.reward, 'A completed meter upgrades an eligible cube');
+assert.equal(missed.game.state.fireProgress.human, 6, 'Completed colourings do not add Spark');
+assert.equal(missed.game.state.reward, null);
 missed.settle();
-assert.equal(missed.game.state.fireProgress.human, 4, 'Only the four unused points carry forward');
+assert.equal(missed.game.state.fireProgress.human, 2, 'Only the four unused points are added');
+assert.ok(missed.game.state.reward, 'Unused points can unlock an eligible cube');
 
 for (const fire of [false, true]) {
   const partial = fixture(6, { fire });
   partial.shoot([null, 'computer']);
-  assert.equal(partial.game.state.fireProgress.human, 2);
+  assert.equal(partial.game.state.fireProgress.human, 0);
   partial.settle();
-  assert.equal(partial.game.state.fireProgress.human, 6, 'Captures and unused charge total the original cube number');
+  assert.equal(partial.game.state.fireProgress.human, 4, 'Only unused charge contributes');
   const full = fixture(6, { fire });
   full.shoot(Array(6).fill(null));
   full.settle();
-  assert.equal(full.game.state.fireProgress.human, 6, 'A fully spent cube adds no unused charge');
+  assert.equal(full.game.state.fireProgress.human, 0, 'A fully spent cube adds no Spark');
 }
+
+const partialEvents = [];
+const partialAnimated = fixture(6, { transferDuration: SPARK_TRANSFER_MS, onTransfer: event => partialEvents.push(event) });
+partialAnimated.shoot([null, 'computer']);
+partialAnimated.settle();
+assert.equal(partialEvents[0].amount, 4, 'The firefly carries only the unused points');
+assert.equal(partialAnimated.game.state.fireProgress.human, 0);
+partialAnimated.advance(SPARK_TRANSFER_MS);
+assert.equal(partialAnimated.game.state.fireProgress.human, 1);
+partialAnimated.advance(SPARK_STAGGER_MS * 3);
+assert.equal(partialAnimated.game.state.fireProgress.human, 4);
 
 const transfers = [];
 const start = { x: 9, y: 2, z: 3 };
 const animated = fixture(6, { landed: false, transferDuration: SPARK_TRANSFER_MS, onTransfer: event => transfers.push(event), origin: start });
 animated.shoot([]);
 animated.settle();
-assert.deepEqual(transfers, [{ player: 'human', amount: 6, duration: SPARK_TRANSFER_MS, origin: start }], 'A missed cube emits one flight towards its owner');
+assert.deepEqual(transfers, [{ player: 'human', amount: 6, duration: SPARK_TRANSFER_MS, progress: 0, canWrap: true, origin: start }], 'A missed cube emits one flight towards its owner');
 assert.equal(animated.game.state.fireProgress.human, 0, 'Spark waits for the firefly to arrive');
 animated.advance(SPARK_TRANSFER_MS - 1);
 assert.equal(animated.game.state.fireProgress.human, 0);
 assert.equal(animated.game.state.phase, 'settling', 'The next turn waits while the firefly travels');
 animated.advance(1);
-assert.equal(animated.game.state.fireProgress.human, 6, 'Unused charge is credited at arrival');
+assert.equal(animated.game.state.fireProgress.human, 1, 'Each point is credited as its firefly arrives');
+animated.advance(SPARK_STAGGER_MS * 5);
+assert.equal(animated.game.state.fireProgress.human, 6);
 assert.equal(animated.game.state.player, 'computer');
 animated.shoot([]);
 animated.settle();
 assert.equal(transfers.length, 2);
 assert.equal(transfers[1].player, 'computer', 'The computer flight targets its own Spark bar');
-animated.advance(SPARK_TRANSFER_MS);
+animated.advance(SPARK_TRANSFER_MS + SPARK_STAGGER_MS * 5);
 assert.deepEqual(animated.game.state.fireProgress, { human: 6, computer: 6 });
 
 const reducedEvents = [];
@@ -111,15 +125,26 @@ assert.equal(reduced.game.state.fireProgress.human, 6, 'Reduced motion credits t
 assert.equal(reducedEvents.length, 0, 'Reduced motion does not launch a firefly');
 
 const threshold = fixture(6, { transferDuration: SPARK_TRANSFER_MS });
-threshold.game.state.fireProgress.human = 4;
-threshold.shoot([]);
+threshold.game.state.fireProgress.human = 5;
+threshold.shoot([null, 'computer']);
 threshold.settle();
-assert.equal(threshold.game.state.fireProgress.human, 4);
+assert.equal(threshold.game.state.fireProgress.human, 5);
 threshold.advance(SPARK_TRANSFER_MS);
-assert.equal(threshold.game.state.fireProgress.human, 2, 'Overflow carries after the firefly arrives');
-assert.ok(threshold.game.state.reward, 'The fire cube unlocks at arrival');
+assert.equal(threshold.game.state.fireProgress.human, 6);
+threshold.advance(SPARK_STAGGER_MS);
+assert.equal(threshold.game.state.fireProgress.human, 7);
+threshold.advance(SPARK_STAGGER_MS);
+assert.equal(threshold.game.state.fireProgress.human, 8, 'The bar visibly fills before wrapping');
+assert.equal(threshold.game.state.reward, null);
+threshold.advance(SPARK_FULL_HOLD_MS - 1);
+assert.equal(threshold.game.state.fireProgress.human, 8, 'The full bar remains visible');
+threshold.advance(1);
+assert.equal(threshold.game.state.fireProgress.human, 0);
+assert.ok(threshold.game.state.reward, 'The fire cube unlocks after the full bar is shown');
+threshold.advance(SPARK_STAGGER_MS);
+assert.equal(threshold.game.state.fireProgress.human, 1, 'The last firefly carries into the new bar');
 assert.equal(threshold.game.state.phase, 'settling', 'The reward animation completes before the next turn');
-threshold.advance(FIRE_REWARD_MS - 1);
+threshold.advance(FIRE_REWARD_MS - SPARK_STAGGER_MS - 1);
 assert.equal(threshold.game.state.phase, 'settling');
 threshold.advance(1);
 assert.equal(threshold.game.state.player, 'computer');
@@ -129,6 +154,7 @@ const noRemainder = fixture(6, { transferDuration: SPARK_TRANSFER_MS, onTransfer
 noRemainder.shoot(Array(6).fill(null));
 noRemainder.settle();
 assert.equal(noRemainderEvents.length, 0, 'A fully used cube produces no firefly');
+assert.equal(noRemainder.game.state.fireProgress.human, 0, 'Colouring cubes does not add Spark');
 noRemainder.advance(TURN_SETTLE_MS);
 assert.equal(noRemainder.game.state.player, 'computer', 'There is no unnecessary flight delay');
 
@@ -156,4 +182,4 @@ assert.equal(realGame.state.player, 'computer', 'The resolved miss continues to 
 assert.equal(realTransfers.length, 1);
 assert.ok(realTransfers[0].origin && Object.values(realTransfers[0].origin).every(Number.isFinite), 'The real falling cube supplies the firefly origin');
 real.dispose();
-console.log('Fire progress: both players, capture and unused charge, misses, once-only settlement, carryover and ineligible hands passed.');
+console.log('Fire progress: unused charge, both players, misses, once-only settlement, carryover and ineligible hands passed.');

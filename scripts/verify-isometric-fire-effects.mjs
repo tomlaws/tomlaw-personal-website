@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict';
 import { Color, Matrix4, OrthographicCamera, Scene, Texture, Vector3 } from 'three/webgpu';
 import { createFireSpreadEffects } from '../src/isometric/fire-spread-effects.js';
+import { createFlameEnvelope } from '../src/isometric/flame-envelope.js';
+
+const envelope = createFlameEnvelope();
+assert.ok(envelope.material.positionNode && envelope.material.opacityNode, 'The single shell has animated shape and opacity');
+assert.equal(envelope.material.transparent, true, 'The cube remains visible through the flame');
+assert.equal(envelope.material.depthWrite, false);
+const envelopeClone = envelope.material.clone();
+assert.equal(envelopeClone.positionNode, envelope.material.positionNode, 'The animated shell is shared across the hand and arena');
+envelope.time.value = 2;
+assert.equal(envelope.time.value, 2);
+envelope.material.dispose();
+envelopeClone.dispose();
 
 const scene = new Scene(), camera = new OrthographicCamera();
 const sourcePosition = { x: 0, y: 0, z: 0 }, targetPosition = { x: 2, y: 0, z: 0 };

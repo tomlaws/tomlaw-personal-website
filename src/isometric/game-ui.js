@@ -297,8 +297,8 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
     updateBonus(`${prefix}landing-bonus`, active && Boolean(shot.shotLanded));
   }
   return {
-    flySpark(player, origin, duration) {
-      flySpark(root, get(`${player}-fire-progress`), origin, playerColours[player], duration);
+    flySpark(player, origin, duration, amount, progress, canWrap) {
+      flySpark(root, get(`${player}-fire-progress`), origin, playerColours[player], duration, amount, progress, canWrap);
     },
     showFallCue(x, y, colour) {
       const cue = document.createElement('span');
