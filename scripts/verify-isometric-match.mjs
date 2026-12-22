@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chooseComputerShot, createBalancedDecks, createMatch, matchResult, TURN_SETTLE_MS } from '../src/isometric/match.js';
+import { chooseComputerShot, createBalancedDecks, createMatch, matchResult, TURN_SECONDS, TURN_SETTLE_MS } from '../src/isometric/match.js';
 import { isNearWhiteColour, isValidColourRGB, usesDarkInk, VALID_COLOUR_COUNT } from '../src/isometric/game-ui.js';
 import { Color } from 'three';
 import { createVictorySpread, VICTORY_DURATION } from '../src/isometric/victory.js';
@@ -86,7 +86,7 @@ for (const startingRandom of [() => 0, () => .5]) {
     assert.equal(game.state.player, player);
     assert.equal(game.state.round, Math.floor(i / 2) + 1);
     dealt[player].push(simulation.cube.number);
-    now += player === 'human' ? 10000 : 1250;
+    now += player === 'human' ? TURN_SECONDS * 1000 : 1250;
     game.tick(now);
     assert.equal(game.state.phase, 'settling');
     const shotId = simulation.shotIds[0];
@@ -111,7 +111,7 @@ for (const startingRandom of [() => 0, () => .5]) {
   game.tick(now + 1250);
   assert.equal(game.state.phase, 'turn', 'The computer does not fire early in the finale');
   assert.equal(game.state.computerTarget, lockedTarget, 'The opponent commits its aim before the release');
-  game.tick(now += 10000);
+  game.tick(now += TURN_SECONDS * 1000);
   assert.equal(game.state.humanHand.length, 0);
   assert.equal(simulation.shotIds.length, 2, 'Both final shots are submitted together');
   events = [{player:'human', shotId:simulation.shotIds[0]}, {player:'computer', shotId:simulation.shotIds[1]}];

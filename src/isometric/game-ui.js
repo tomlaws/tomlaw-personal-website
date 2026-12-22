@@ -1,3 +1,5 @@
+import { TURN_SECONDS } from './match.js';
+
 // Exact count of valid 24-bit hex colours; verified against the rules below.
 export const VALID_COLOUR_COUNT = 15_541_658;
 
@@ -40,7 +42,7 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
   root.innerHTML = `
     <section class="match-bar" id="match-bar" hidden aria-label="Arena ownership">
       <div class="player-card" id="human-card"><span class="player-dot" id="human-dot"></span><span class="player-name">YOU<small id="human-hex"></small></span><strong id="human-score">0</strong></div>
-      <div class="turn-status"><small class="round-label" id="round-label">ROUND 1 / 6</small><span id="turn-label">YOUR TURN</span><strong id="timer">10<span>s</span></strong></div>
+      <div class="turn-status"><small class="round-label" id="round-label">ROUND 1 / 6</small><span id="turn-label">YOUR TURN</span><strong id="timer">${TURN_SECONDS}<span>s</span></strong></div>
       <div class="player-card opponent" id="computer-card"><strong id="computer-score">0</strong><span class="player-name">COMPUTER<small id="computer-hex"></small></span><span class="player-dot" id="computer-dot"></span></div>
     </section>
     <div class="opening-bonus" id="opening-bonus" aria-live="polite" hidden><div class="opening-bonus-card"><span id="opening-bonus-label">FIRST MOVE BONUS</span><strong><span class="opening-before">1</span><span aria-hidden="true">→</span><span class="opening-after">3</span></strong></div></div>
@@ -53,7 +55,7 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
     <div class="reward-ember" id="reward-ember" aria-hidden="true" hidden></div>
     <div class="aim-guide" id="aim-guide" hidden aria-hidden="true"></div>
     <div class="cube-hand" id="cube-hand" role="listbox" aria-label="Choose a cube to throw" hidden></div>
-    <div class="game-overlay" id="setup-overlay"><div class="setup-card"><p class="eyebrow">InkClash</p><h1>Pick your colour<span>.</span></h1><p class="colour-count"><strong>${VALID_COLOUR_COUNT.toLocaleString('en-US')}</strong> valid hex colours available</p><div class="picker-layout"><div class="wheel-wrap"><canvas id="colour-wheel" width="220" height="220" aria-label="Colour wheel; use the hex field for keyboard entry"></canvas><span id="wheel-marker"></span></div><div class="picker-controls"><label for="colour-value">YOUR COLOUR</label><div class="hex-control"><input id="colour-value" value="#55D8CA" spellcheck="false" maxlength="7" aria-label="Colour hex code"></div><label for="colour-brightness">BRIGHTNESS</label><input type="range" min="45" max="100" value="100" id="colour-brightness" aria-label="Colour brightness"></div></div><p id="colour-error" class="colour-error" role="alert" hidden>Choose a brighter colour so it’s distinct from the black cubes.</p><button id="start-game" type="button">LET’S PLAY <span>↗</span></button><p class="setup-footnote">6 ROUNDS <span>·</span> 10 SECONDS PER TURN</p></div></div>
+    <div class="game-overlay" id="setup-overlay"><div class="setup-card"><p class="eyebrow">InkClash</p><h1>Pick your colour<span>.</span></h1><p class="colour-count"><strong>${VALID_COLOUR_COUNT.toLocaleString('en-US')}</strong> valid hex colours available</p><div class="picker-layout"><div class="wheel-wrap"><canvas id="colour-wheel" width="220" height="220" aria-label="Colour wheel; use the hex field for keyboard entry"></canvas><span id="wheel-marker"></span></div><div class="picker-controls"><label for="colour-value">YOUR COLOUR</label><div class="hex-control"><input id="colour-value" value="#55D8CA" spellcheck="false" maxlength="7" aria-label="Colour hex code"></div><label for="colour-brightness">BRIGHTNESS</label><input type="range" min="45" max="100" value="100" id="colour-brightness" aria-label="Colour brightness"></div></div><p id="colour-error" class="colour-error" role="alert" hidden>Choose a brighter colour so it’s distinct from the black cubes.</p><button id="start-game" type="button">LET’S PLAY <span>↗</span></button><p class="setup-footnote">6 ROUNDS <span>·</span> ${TURN_SECONDS} SECONDS PER TURN</p></div></div>
     <div class="game-overlay" id="result-overlay" hidden><div class="setup-card result-card" role="dialog" aria-modal="true" aria-labelledby="result-title"><div class="result-spark" aria-hidden="true">✳</div><h1 id="result-title"></h1><p class="result-detail" id="result-detail"></p><div class="result-scores" aria-label="Final arena ownership"><div class="result-score"><span class="result-player"><i id="result-human-dot"></i>YOU</span><strong id="result-human-score"></strong><small>CUBES</small></div><span class="result-divider" aria-hidden="true">/</span><div class="result-score"><span class="result-player"><i id="result-computer-dot"></i>COMPUTER</span><strong id="result-computer-score"></strong><small>CUBES</small></div></div><button type="button" id="play-again">PLAY AGAIN <span>↗</span></button></div></div>`;
   document.body.append(root);
   const get = id => root.querySelector(`#${id}`);
@@ -288,7 +290,7 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
       const humanTurn = phase === 'turn' && player === 'human';
       get('cube-hand').hidden = !humanTurn;
       updateHand(humanHand, selectedIndex, humanTurn);
-      const opening = phase === 'turn' && round === 1 && player === openingBonus.player && remaining > 8.5;
+      const opening = phase === 'turn' && round === 1 && player === openingBonus.player && remaining > TURN_SECONDS - 1.5;
       const bonus = get('opening-bonus');
       bonus.style.setProperty('--opening-colour', playerColours[openingBonus.player]);
       bonus.style.setProperty('--opening-ink', usesDarkInk(playerColours[openingBonus.player]) ? '#111111' : '#ffffff');

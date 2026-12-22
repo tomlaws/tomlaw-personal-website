@@ -1,5 +1,6 @@
 import { isArenaCube, PLATFORM_SIZE } from './physics.js';
 
+export const TURN_SECONDS = 15;
 export const TURN_SETTLE_MS = 550;
 export const FIRE_REWARD_MS = 950;
 const BIG_HIT_THRESHOLD = 4;
@@ -123,7 +124,7 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
   const bonusIndex = decks[firstPlayer].findIndex(cube => cube.number === 1);
   decks[firstPlayer][bonusIndex].number = 3;
   const openingBonus = { player: firstPlayer, index: bonusIndex };
-  const state = { phase: 'preparing', player: firstPlayer, round: 1, remaining: 10,
+  const state = { phase: 'preparing', player: firstPlayer, round: 1, remaining: TURN_SECONDS,
     scores: { human: 0, computer: 0 }, deadline: 0, computerAt: 0,
     humanHand: decks.human, selectedIndex: 2, openingBonus, ...emptyFeedback(),
     finalRound: false, computerTarget: null, computerCube: null, computerFeedback: null, winner: null };
@@ -133,9 +134,9 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
   let settledSince = null;
   function startTurn(now) {
     state.phase = 'turn';
-    state.remaining = 10;
+    state.remaining = TURN_SECONDS;
     Object.assign(state, emptyFeedback());
-    state.deadline = now + 10000;
+    state.deadline = now + TURN_SECONDS * 1000;
     state.computerAt = now + 1250;
     state.computerTarget = null;
     state.computerCube = null;

@@ -5,7 +5,7 @@ import { contactShadows, studioEnvironment } from './studio-lighting.js';
 import { createFallingCubes, isArenaCube, CUBE_SIZE, CUBE_RADIUS, PLATFORM_SIZE, PLATFORM_RADIUS, CLIFF_DEPTH } from './physics.js';
 import { CAMERA_TARGET_Y, aimedThrow, arenaSwipeTarget, ballisticVelocity, cameraDistance, classifyLauncherGesture, computerViewForTarget, countdownShake, launcherMarginForViewport, playerLauncherMarginForViewport, launcherPosition, opponentLauncherPosition, opponentThrowVelocity, recordDragMotion, rotateAroundY } from './throw-gesture.js';
 import { createGameUI } from './game-ui.js';
-import { createMatch, draggedHandPosition, movingHandOffset, nearestHandIndex } from './match.js';
+import { createMatch, draggedHandPosition, movingHandOffset, nearestHandIndex, TURN_SECONDS } from './match.js';
 import { createVictoryFireworks, createVictorySpread, victoryColumn, victoryCube, VICTORY_DURATION } from './victory.js';
 import fredokaUrl from '@fontsource/fredoka/files/fredoka-latin-700-normal.woff2?url';
 import './style.css';
@@ -502,7 +502,7 @@ function animate(timestamp) {
   }
   if (match?.state.phase === 'turn' && match.state.player === 'computer') {
     const base = opponentLauncherPosition(viewTop, cameraTargetY, launchMargin, orbitAngle);
-    const elapsed = 10000 - (match.state.deadline - timestamp);
+    const elapsed = TURN_SECONDS * 1000 - (match.state.deadline - timestamp);
     const windup = THREE.MathUtils.clamp((elapsed - 450) / 800, 0, 1);
     const reach = windup * windup * .9;
     const distance = Math.max(.001, Math.hypot(base.x, base.z));
