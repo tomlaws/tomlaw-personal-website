@@ -27,12 +27,12 @@ for (let count = 1; count <= 6; count++) for (let selected = 0; selected < count
 
 const randomFromSeed = () => { let value = 87; return () => ((value = Math.imul(value, 1664525) + 1013904223 | 0) >>> 0) / 4294967296; };
 const expected = createBalancedDecks(randomFromSeed());
-const simulation = { active: false, bodies: [],
+const simulation = { active: false, shotId: 0, get shotIds() { return [this.shotId]; }, shotStatus() { return { contacted:false, landed:false }; }, get arenaSettled() { return !this.active; }, bodies: [],
   setReadyColour() {}, setReadyCube(number, fire) { this.ready = { number, fire }; },
   drainColourEvents() { return []; } };
 let game, automaticCube;
 game = createMatch({ simulation, humanColour: '#12aabb', computerColour: '#dd2244', random: randomFromSeed(), startingRandom: () => 0,
-  onChange() {}, onFinish() {}, onAutomaticThrow() { automaticCube = { ...simulation.ready }; game.submit(); simulation.active = true; } });
+  onChange() {}, onFinish() {}, onAutomaticThrow() { automaticCube = { ...simulation.ready }; simulation.shotId++; game.submit(); simulation.active = true; } });
 game.tick(0);
 assert.deepEqual(game.state.humanHand, expected.human, 'the complete human hand is visible at the first turn');
 assert.equal(game.selectCube(-1), false);

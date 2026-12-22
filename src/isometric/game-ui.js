@@ -38,16 +38,22 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
   const root = document.createElement('div');
   root.className = 'game-ui';
   root.innerHTML = `
-    <section class="match-bar" id="match-bar" hidden aria-label="Match score">
+    <section class="match-bar" id="match-bar" hidden aria-label="Arena ownership">
       <div class="player-card" id="human-card"><span class="player-dot" id="human-dot"></span><span class="player-name">YOU<small id="human-hex"></small></span><strong id="human-score">0</strong></div>
       <div class="turn-status"><small class="round-label" id="round-label">ROUND 1 / 6</small><span id="turn-label">YOUR TURN</span><strong id="timer">10<span>s</span></strong></div>
       <div class="player-card opponent" id="computer-card"><strong id="computer-score">0</strong><span class="player-name">COMPUTER<small id="computer-hex"></small></span><span class="player-dot" id="computer-dot"></span></div>
     </section>
-    <div class="gain" id="gain" aria-live="polite"></div>
+    <div class="shot-feedback" id="shot-feedback" aria-live="polite">
+      <div class="gain" id="gain"></div>
+      <div class="shot-bonuses"><span class="shot-bonus big-hit-bonus" id="big-hit-bonus" hidden><span aria-hidden="true">✶</span> BIG HIT!</span><span class="shot-bonus spread-bonus" id="full-spread-bonus" hidden><span aria-hidden="true">✦</span> FULL SPREAD!</span><span class="shot-bonus landing-bonus" id="landing-bonus" hidden><span aria-hidden="true">◆</span> LANDED! <b>+1</b></span></div>
+      <span class="shot-bonus fire-unlocked" id="fire-unlocked-bonus" hidden><span aria-hidden="true">✧</span> FIRE UNLOCKED!</span>
+    </div>
+    <div class="shot-feedback duel-computer" id="computer-shot-feedback" aria-live="polite" hidden><div class="gain" id="computer-gain"></div><div class="shot-bonuses"><span class="shot-bonus big-hit-bonus" id="computer-big-hit-bonus" hidden><span aria-hidden="true">✶</span> BIG HIT!</span><span class="shot-bonus spread-bonus" id="computer-full-spread-bonus" hidden><span aria-hidden="true">✦</span> FULL SPREAD!</span><span class="shot-bonus landing-bonus" id="computer-landing-bonus" hidden><span aria-hidden="true">◆</span> LANDED! <b>+1</b></span></div></div>
+    <div class="reward-ember" id="reward-ember" aria-hidden="true" hidden></div>
     <div class="aim-guide" id="aim-guide" hidden aria-hidden="true"></div>
     <div class="cube-hand" id="cube-hand" role="listbox" aria-label="Choose a cube to throw" hidden></div>
-    <div class="game-overlay" id="setup-overlay"><div class="setup-card"><p class="eyebrow">CHROMA CLASH</p><h1>Pick your colour<span>.</span></h1><p class="colour-count"><strong>${VALID_COLOUR_COUNT.toLocaleString('en-US')}</strong> valid hex colours available</p><div class="picker-layout"><div class="wheel-wrap"><canvas id="colour-wheel" width="220" height="220" aria-label="Colour wheel; use the hex field for keyboard entry"></canvas><span id="wheel-marker"></span></div><div class="picker-controls"><label for="colour-value">YOUR COLOUR</label><div class="hex-control"><input id="colour-value" value="#55D8CA" spellcheck="false" maxlength="7" aria-label="Colour hex code"></div><label for="colour-brightness">BRIGHTNESS</label><input type="range" min="45" max="100" value="100" id="colour-brightness" aria-label="Colour brightness"></div></div><p id="colour-error" class="colour-error" role="alert" hidden>Choose a brighter colour so it’s distinct from the black cubes.</p><button id="start-game" type="button">LET’S PLAY <span>↗</span></button><p class="setup-footnote">6 ROUNDS <span>·</span> 10 SECONDS PER TURN</p></div></div>
-    <div class="game-overlay" id="result-overlay" hidden><div class="setup-card result-card" role="dialog" aria-modal="true" aria-labelledby="result-title"><div class="result-spark" aria-hidden="true">✳</div><h1 id="result-title"></h1><p class="result-detail" id="result-detail"></p><div class="result-scores" aria-label="Final scores"><div class="result-score"><span class="result-player"><i id="result-human-dot"></i>YOU</span><strong id="result-human-score"></strong><small>CUBES</small></div><span class="result-divider" aria-hidden="true">/</span><div class="result-score"><span class="result-player"><i id="result-computer-dot"></i>COMPUTER</span><strong id="result-computer-score"></strong><small>CUBES</small></div></div><button type="button" id="play-again">PLAY AGAIN <span>↗</span></button></div></div>`;
+    <div class="game-overlay" id="setup-overlay"><div class="setup-card"><p class="eyebrow">InkClash</p><h1>Pick your colour<span>.</span></h1><p class="colour-count"><strong>${VALID_COLOUR_COUNT.toLocaleString('en-US')}</strong> valid hex colours available</p><div class="picker-layout"><div class="wheel-wrap"><canvas id="colour-wheel" width="220" height="220" aria-label="Colour wheel; use the hex field for keyboard entry"></canvas><span id="wheel-marker"></span></div><div class="picker-controls"><label for="colour-value">YOUR COLOUR</label><div class="hex-control"><input id="colour-value" value="#55D8CA" spellcheck="false" maxlength="7" aria-label="Colour hex code"></div><label for="colour-brightness">BRIGHTNESS</label><input type="range" min="45" max="100" value="100" id="colour-brightness" aria-label="Colour brightness"></div></div><p id="colour-error" class="colour-error" role="alert" hidden>Choose a brighter colour so it’s distinct from the black cubes.</p><button id="start-game" type="button">LET’S PLAY <span>↗</span></button><p class="setup-footnote">6 ROUNDS <span>·</span> 10 SECONDS PER TURN</p></div></div>
+    <div class="game-overlay" id="result-overlay" hidden><div class="setup-card result-card" role="dialog" aria-modal="true" aria-labelledby="result-title"><div class="result-spark" aria-hidden="true">✳</div><h1 id="result-title"></h1><p class="result-detail" id="result-detail"></p><div class="result-scores" aria-label="Final arena ownership"><div class="result-score"><span class="result-player"><i id="result-human-dot"></i>YOU</span><strong id="result-human-score"></strong><small>CUBES</small></div><span class="result-divider" aria-hidden="true">/</span><div class="result-score"><span class="result-player"><i id="result-computer-dot"></i>COMPUTER</span><strong id="result-computer-score"></strong><small>CUBES</small></div></div><button type="button" id="play-again">PLAY AGAIN <span>↗</span></button></div></div>`;
   document.body.append(root);
   const get = id => root.querySelector(`#${id}`);
   const wheel = get('colour-wheel');
@@ -57,7 +63,8 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
   const brightness = get('colour-brightness');
   const minimumSaturation = .3;
   let playerColours = { human: '#ffffff', computer: '#ffffff' };
-  let previousGain = '';
+  const previousGain = new Map();
+  let rewardOrigin;
   let handSignature = '';
   let handEnabled = false;
   let handSelected = 0, handStep = 1, handPointer, handBounds, wheelRemainder = 0, lastWheelTime = 0;
@@ -217,6 +224,41 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
   });
   get('play-again').addEventListener('click', onRestart);
   fromHex(selected);
+  function updateBonus(id, visible) {
+    const badge = get(id);
+    if (badge.hidden === !visible) return;
+    badge.hidden = !visible;
+    if (visible && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      badge.getAnimations().forEach(animation => animation.cancel());
+      badge.animate([{ transform: 'translateY(9px) scale(.75)', opacity: 0 },
+        { transform: 'translateY(-2px) scale(1.06)', opacity: 1, offset: .7 },
+        { transform: 'translateY(0) scale(1)', opacity: 1 }], { duration: 260, easing: 'ease-out' });
+    }
+  }
+  function renderFeedback(prefix, player, shot, active) {
+    const feedback = get(`${prefix}shot-feedback`);
+    const gain = get(`${prefix}gain`);
+    const gainText = active && (shot.shotContacted || shot.count > 0) ? formatScoreChange(shot.count) : '';
+    const gainKey = `${player}:${gainText}`;
+    const colour = playerColours[player];
+    if (gainKey !== previousGain.get(prefix)) {
+      previousGain.set(prefix, gainKey);
+      gain.textContent = gainText;
+      feedback.style.setProperty('--gain-colour', colour);
+      feedback.style.setProperty('--gain-ink', usesDarkInk(colour) ? '#111111' : '#ffffff');
+      if (gainText && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        gain.getAnimations().forEach(animation => animation.cancel());
+        gain.animate([
+          { transform: 'rotate(-8deg) scale(.75)', opacity: .6 },
+          { transform: 'rotate(2deg) scale(1.12)', opacity: 1, offset: .55 },
+          { transform: 'rotate(-3deg) scale(1)', opacity: 1 },
+        ], { duration: 260, easing: 'ease-out' });
+      }
+    }
+    updateBonus(`${prefix}big-hit-bonus`, active && Boolean(shot.bigHit));
+    updateBonus(`${prefix}full-spread-bonus`, active && Boolean(shot.fullSpread));
+    updateBonus(`${prefix}landing-bonus`, active && Boolean(shot.shotLanded));
+  }
   return {
     showAim(x1, y1, x2, y2, colour = 'var(--your-colour)') {
       const line = get('aim-guide');
@@ -240,37 +282,42 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
       get('computer-hex').textContent = computer.toUpperCase();
       root.style.setProperty('--computer-colour', computer);
     },
-    update({ phase, player, round, remaining, scores, count, humanHand, selectedIndex, shotContacted }) {
-      get('cube-hand').hidden = phase !== 'turn' || player !== 'human';
-      updateHand(humanHand, selectedIndex, phase === 'turn' && player === 'human');
+    update(state) {
+      const { phase, player, round, remaining, scores, humanHand, selectedIndex, finalRound, computerFeedback, reward } = state;
+      const humanTurn = phase === 'turn' && player === 'human';
+      get('cube-hand').hidden = !humanTurn;
+      updateHand(humanHand, selectedIndex, humanTurn);
       get('round-label').textContent = `ROUND ${Math.min(round, 6)} / 6`;
-      get('human-card').classList.toggle('active', player === 'human' && phase === 'turn');
-      get('computer-card').classList.toggle('active', player === 'computer' && phase === 'turn');
+      get('human-card').classList.toggle('active', humanTurn);
+      get('computer-card').classList.toggle('active', phase === 'turn' && (player === 'computer' || finalRound));
       get('human-score').textContent = scores.human;
       get('computer-score').textContent = scores.computer;
-      get('turn-label').textContent = phase === 'preparing' ? 'GET READY' : phase === 'settling' ? 'CUBES SETTLING' : phase === 'finished' ? 'MATCH COMPLETE' : player === 'human' ? 'YOUR TURN' : 'COMPUTER TURN';
+      get('turn-label').textContent = phase === 'preparing' ? 'GET READY' : phase === 'settling' ? 'CUBES SETTLING' : phase === 'finished' ? 'MATCH COMPLETE' : finalRound ? 'FINAL CLASH' : player === 'human' ? 'YOUR TURN' : 'COMPUTER TURN';
       get('timer').innerHTML = phase === 'turn' ? `${Math.ceil(remaining)}<span>s</span>` : '—';
-      const gain = get('gain');
-      const gainText = phase === 'settling' && shotContacted ? formatScoreChange(count) : '';
-      const gainKey = `${player}:${gainText}`;
-      if (gainKey !== previousGain) {
-        previousGain = gainKey;
-        gain.textContent = gainText;
-        const colour = playerColours[player];
-        gain.style.setProperty('--gain-colour', colour);
-        gain.style.setProperty('--gain-ink', usesDarkInk(colour) ? '#111111' : '#ffffff');
-        if (gainText && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-          gain.getAnimations().forEach(animation => animation.cancel());
-          gain.animate([
-            { transform: 'translateX(-50%) rotate(-8deg) scale(.75)', opacity: .6 },
-            { transform: 'translateX(-50%) rotate(2deg) scale(1.12)', opacity: 1, offset: .55 },
-            { transform: 'translateX(-50%) rotate(-3deg) scale(1)', opacity: 1 },
-          ], { duration: 260, easing: 'ease-out' });
-        }
-      }
+      const settling = phase === 'settling';
+      const duel = settling && finalRound;
+      get('shot-feedback').classList.toggle('duel-human', duel);
+      get('computer-shot-feedback').hidden = !duel;
+      renderFeedback('', player, state, settling);
+      renderFeedback('computer-', 'computer', computerFeedback ?? {}, duel);
+      updateBonus('fire-unlocked-bonus', settling && Boolean(reward));
+      if (reward) get('reward-ember').style.setProperty('--ember-colour', playerColours[player]);
     },
-    finish(scores) {
-      const winner = scores.human === scores.computer ? null : scores.human > scores.computer ? 'human' : 'computer';
+    positionRewardEmber(target, progress) {
+      const ember = get('reward-ember');
+      if (!target) rewardOrigin = undefined;
+      ember.hidden = !target || progress <= 0 || progress >= 1;
+      if (ember.hidden) return;
+      if (!rewardOrigin) {
+        const bounds = get('fire-unlocked-bonus').getBoundingClientRect();
+        rewardOrigin = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+      }
+      const t = progress * progress * (3 - 2 * progress);
+      const dx = target.x - rewardOrigin.x, dy = target.y - rewardOrigin.y;
+      const curve = Math.sin(Math.PI * t) * Math.min(60, Math.hypot(dx, dy) * .16);
+      ember.style.transform = `translate3d(${rewardOrigin.x + dx * t + curve}px, ${rewardOrigin.y + dy * t}px, 0) translate(-50%, -50%) scale(${.85 + .4 * Math.sin(Math.PI * t)})`;
+    },
+    finish({ scores, winner }) {
       const title = !winner ? 'It’s a draw.' : winner === 'human' ? 'You win.' : 'Computer wins.';
       const background = winner ? playerColours[winner] : '#15151a';
       const light = usesDarkInk(background);

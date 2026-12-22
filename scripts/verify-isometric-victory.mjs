@@ -1,15 +1,23 @@
 import assert from 'node:assert/strict';
 import { Color } from 'three';
+import { matchResult } from '../src/isometric/match.js';
 import { createVictoryFireworks, createVictorySpread, victoryColumn, victoryCube, VICTORY_DURATION } from '../src/isometric/victory.js';
 
 const initial = { x: 1, y: .6, z: -.5 };
 const body = (player, x, colour) => ({ translation: () => ({ ...initial, x }),
   userData: { player, colour: new Color(colour), landed: true } });
 const bodies = [body('human', 1, '#aa3355'), body('computer', -2, '#55aa88')];
-const spread = createVictorySpread(bodies, 'human', '#aa3355');
+const result = matchResult([...bodies, body('human', 2, '#aa3355')]);
+assert.equal(result.winner, 'human', 'The player with more arena cubes wins');
+const spread = createVictorySpread(bodies, result.winner, '#aa3355');
 spread.update(1.3);
 assert.ok(bodies.every(cube => cube.userData.colour.equals(new Color('#aa3355'))), 'spread completes before the launch');
 assert.equal(bodies[1].userData.player, 'computer', 'celebration does not change ownership');
+const tieBodies = [body('human', 1, '#aa3355'), body('computer', -2, '#55aa88'), body('computer', 2, '#55aa88')];
+const tieResult = matchResult(tieBodies);
+assert.equal(tieResult.winner, 'computer');
+createVictorySpread(tieBodies, tieResult.winner, '#55aa88').update(1.3);
+assert.ok(tieBodies.every(cube => cube.userData.colour.equals(new Color('#55aa88'))), 'An arena majority uses the actual winner colour');
 const drawBodies = [body('human', -2, '#aa3355'), body('computer', 2, '#55aa88'),
   body(null, -1, '#303030'), body(null, 1, '#303030')];
 const drawSpread = createVictorySpread(drawBodies, null, { human: '#aa3355', computer: '#55aa88' });

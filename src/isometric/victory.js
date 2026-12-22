@@ -1,5 +1,5 @@
 import { Color } from 'three';
-import { PLATFORM_SIZE } from './physics.js';
+import { isArenaCube } from './physics.js';
 
 export const VICTORY_DURATION = 5.7;
 const SPREAD_END = 1.25;
@@ -42,11 +42,7 @@ export function victoryCube(time, index, position) {
 export function createVictorySpread(bodies, winner, colour) {
   const targets = winner ? { [winner]: new Color(colour) }
     : { human: new Color(colour.human), computer: new Color(colour.computer) };
-  const arenaBodies = bodies.filter(body => {
-    const p = body.translation();
-    return body.userData.landed !== false && p.y >= -.15 &&
-      Math.abs(p.x) <= PLATFORM_SIZE / 2 + .35 && Math.abs(p.z) <= PLATFORM_SIZE / 2 + .35;
-  });
+  const arenaBodies = bodies.filter(isArenaCube);
   const originFor = (player, fallback) =>
     (arenaBodies.find(body => body.userData.player === player) ?? fallback)?.translation() ?? { x: 0, y: 0, z: 0 };
   const humanOrigin = originFor(winner ?? 'human', arenaBodies[0]);

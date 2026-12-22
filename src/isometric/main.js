@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { attribute, bumpMap, float, normalView, positionWorld, smoothstep, texture, uniform, uv, vec2 } from 'three/tsl';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { contactShadows, studioEnvironment } from './studio-lighting.js';
-import { createFallingCubes, CUBE_SIZE, CUBE_RADIUS, PLATFORM_SIZE, PLATFORM_RADIUS, CLIFF_DEPTH } from './physics.js';
+import { createFallingCubes, isArenaCube, CUBE_SIZE, CUBE_RADIUS, PLATFORM_SIZE, PLATFORM_RADIUS, CLIFF_DEPTH } from './physics.js';
 import { CAMERA_TARGET_Y, aimedThrow, arenaSwipeTarget, ballisticVelocity, cameraDistance, classifyLauncherGesture, computerViewForTarget, countdownShake, launcherMarginForViewport, playerLauncherMarginForViewport, launcherPosition, opponentLauncherPosition, opponentThrowVelocity, recordDragMotion, rotateAroundY } from './throw-gesture.js';
 import { createGameUI } from './game-ui.js';
 import { createMatch, draggedHandPosition, movingHandOffset, nearestHandIndex } from './match.js';
@@ -117,19 +117,23 @@ function createScene() {
   launcherMaterial.normalNode = bumpMap(launcherMark, float(.035));
   const launcher = new THREE.Mesh(geometry, launcherMaterial);
   scene.add(launcher);
-  const handPreviews = Array.from({ length: 6 }, () => {
+  const handColour = uniform(new THREE.Color('#ffffff'));
+  const opponentPreviewColour = uniform(new THREE.Color('#ffffff'));
+  function createPreview(previewColour) {
     const number = uniform(0);
     const brightness = uniform(.78);
     const previewMaterial = material.clone();
     const mark = texture(atlas, vec2(faceUV.x.add(number).div(8), faceUV.y));
-    previewMaterial.colorNode = mark.rgb.mul(launcherColour).mul(brightness);
+    previewMaterial.colorNode = mark.rgb.mul(previewColour).mul(brightness);
     previewMaterial.normalNode = bumpMap(mark, float(.035));
     const mesh = new THREE.Mesh(geometry, previewMaterial);
     mesh.scale.setScalar(.7);
     mesh.visible = false;
     scene.add(mesh);
     return { mesh, number, brightness };
-  });
+  }
+  const handPreviews = Array.from({ length: 6 }, () => createPreview(handColour));
+  const opponentPreview = createPreview(opponentPreviewColour);
   // A rounded, view-dependent rim and a few embers mark the spreading cube.
   const glowMaterial = new THREE.MeshBasicNodeMaterial({ color: '#ffffff', transparent: true,
     depthWrite: false, blending: THREE.AdditiveBlending });
@@ -193,9 +197,15 @@ function createScene() {
   }
   const launcherFlame = createFlame();
   scene.add(launcherFlame);
-  const handFlame = createFlame();
-  handFlame.scale.setScalar(.7);
-  scene.add(handFlame);
+  const handFlames = handPreviews.map(() => {
+    const flame = createFlame();
+    flame.visible = false;
+    scene.add(flame);
+    return flame;
+  });
+  const opponentFlame = createFlame();
+  opponentFlame.visible = false;
+  scene.add(opponentFlame);
   const cameraRight = new THREE.Vector3();
   const bodyFlames = new Map();
   const spillColour = new THREE.Color();
@@ -248,6 +258,14 @@ function createScene() {
     const fireSources = simulation.bodies.filter(body => !victory && body.userData.ownWave?.fire && body.userData.ownWave.remaining > 0)
       .map(body => ({ position: body.translation(), colour: body.userData.colour }));
     const showHand = match?.state.phase === 'turn' && match.state.player === 'human';
+    const reward = match?.state.phase === 'settling' ? match.state.reward : null;
+    const rewardingHuman = reward && match.state.player === 'human';
+    const rewardingComputer = reward && match.state.player === 'computer';
+    const showOpponent = match?.state.phase === 'turn' && match.state.finalRound;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const rewardAge = reward ? time - reward.startedAt : 0;
+    const emberProgress = reducedMotion ? 1 : THREE.MathUtils.clamp((rewardAge - 130) / 420, 0, 1);
+    const rewardPulse = reducedMotion ? 0 : Math.sin(Math.PI * THREE.MathUtils.clamp((rewardAge - 550) / 350, 0, 1));
     const shake = showHand && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
       ? countdownShake(match.state.remaining, time) : 0;
     // Turn the ready cube and the whole hand with the changing view while
@@ -258,10 +276,11 @@ function createScene() {
     launcher.visible = match?.state.phase === 'turn' && !handMoving;
     if (launcher.visible && simulation.readyFire) fireSources.push({ position: launcher.position, colour: simulation.readyColour });
     const positions = simulation.bodies.map((body, index) => {
-      const position = victory ? victoryCube(victory.elapsed, index, victory.positions.get(body.handle) ?? body.translation()) : body.translation();
+      const celebration = victory?.positions.get(body.handle);
+      const position = celebration ? victoryCube(victory.elapsed, celebration.index, celebration.position) : body.translation();
       transform.position.copy(position);
       transform.quaternion.copy(body.rotation());
-      if (victory) transform.rotateOnAxis(celebrationAxis, position.spin);
+      if (celebration) transform.rotateOnAxis(celebrationAxis, position.spin);
       transform.updateMatrix();
       cubes.setMatrixAt(index, transform.matrix);
       colour.copy(body.userData.colour);
@@ -285,38 +304,64 @@ function createScene() {
     launcherColour.value.copy(simulation.readyColour);
     launcherFlame.visible = launcher.visible && simulation.readyFire;
     if (launcherFlame.visible) updateFlame(launcherFlame, launcher.position, launcher.quaternion, time, simulation.readyColour);
-    handFlame.visible = false;
-    if (showHand) {
+    for (const flame of handFlames) flame.visible = false;
+    let rewardTarget;
+    if (showHand || rewardingHuman) {
       const hand = match.state.humanHand;
       const selected = match.state.selectedIndex;
       const step = handSpacing();
-      const centre = screenPosition(launcher.position);
+      const base = showHand ? launcher.position : launcherPosition(viewTop, cameraTargetY, playerLaunchMargin, orbitAngle);
+      const centre = screenPosition(base);
       const pixelsToWorld = launcherUnitsPerPixel();
+      handColour.value.set(playerColours.human);
       cameraRight.setFromMatrixColumn(camera.matrixWorld, 0);
       const targets = hand.map((cube, index) => {
-        const offset = movingHandOffset(index, handMotion.value, hand.length);
+        const offset = showHand ? movingHandOffset(index, handMotion.value, hand.length) : index - (hand.length - 1) / 2;
         const preview = handPreviews[index];
-        const centreWeight = Math.max(0, 1 - Math.abs(offset));
-        const scale = .7 + .3 * centreWeight;
-        preview.mesh.visible = handMoving || index !== selected;
+        const rewarded = rewardingHuman && index === reward.index;
+        const centreWeight = showHand ? Math.max(0, 1 - Math.abs(offset)) : rewarded ? .75 : 0;
+        const scale = (.7 + .3 * centreWeight) * (1 + (rewarded ? .25 * rewardPulse : 0));
+        preview.mesh.visible = Boolean(rewardingHuman || handMoving || index !== selected);
         preview.mesh.scale.setScalar(scale);
         preview.mesh.rotation.y = -orbitAngle;
-        preview.mesh.rotation.z = index === selected ? shake : 0;
+        preview.mesh.rotation.z = showHand && index === selected ? shake : 0;
         preview.number.value = cube.number;
-        preview.brightness.value = .78 + .22 * centreWeight;
-        preview.mesh.position.copy(launcher.position).addScaledVector(cameraRight, offset * step * pixelsToWorld);
-        if (cube.fire && preview.mesh.visible) {
-          handFlame.visible = true;
-          handFlame.scale.setScalar(scale);
-          updateFlame(handFlame, preview.mesh.position, preview.mesh.quaternion, time, simulation.readyColour);
+        preview.brightness.value = .78 + .22 * centreWeight + (rewarded ? .4 * rewardPulse : 0);
+        preview.mesh.position.copy(base).addScaledVector(cameraRight, offset * step * pixelsToWorld);
+        if (cube.fire && preview.mesh.visible && (!rewarded || emberProgress >= 1)) {
+          const flame = handFlames[index];
+          flame.visible = true;
+          flame.scale.setScalar(scale);
+          updateFlame(flame, preview.mesh.position, preview.mesh.quaternion, time, handColour.value);
         }
-        return { x: centre.x + offset * step, y: centre.y };
+        const target = { x: centre.x + offset * step, y: centre.y };
+        if (rewarded) rewardTarget = target;
+        return target;
       });
       for (let index = hand.length; index < handPreviews.length; index++) handPreviews[index].mesh.visible = false;
-      ui.positionHand(targets, Math.min(48, step * .8), step);
+      if (showHand) ui.positionHand(targets, Math.min(48, step * .8), step);
     } else {
       for (const preview of handPreviews) preview.mesh.visible = false;
     }
+    opponentPreview.mesh.visible = Boolean(showOpponent || rewardingComputer);
+    opponentFlame.visible = false;
+    if (opponentPreview.mesh.visible) {
+      const cube = showOpponent ? match.state.computerCube : { number: reward.number, fire: true };
+      const scale = 1 + (rewardingComputer ? .25 * rewardPulse : 0);
+      opponentPreviewColour.value.set(playerColours.computer);
+      opponentPreview.number.value = cube.number;
+      opponentPreview.brightness.value = 1 + (rewardingComputer ? .4 * rewardPulse : 0);
+      opponentPreview.mesh.position.copy(opponentLauncherPosition(viewTop, cameraTargetY, launchMargin, orbitAngle));
+      opponentPreview.mesh.rotation.y = -orbitAngle;
+      opponentPreview.mesh.scale.setScalar(scale);
+      if (cube.fire && (!rewardingComputer || emberProgress >= 1)) {
+        opponentFlame.visible = true;
+        opponentFlame.scale.setScalar(scale);
+        updateFlame(opponentFlame, opponentPreview.mesh.position, opponentPreview.mesh.quaternion, time, opponentPreviewColour.value);
+      }
+      if (rewardingComputer) rewardTarget = screenPosition(opponentPreview.mesh.position);
+    }
+    ui.positionRewardEmber(rewardTarget, emberProgress);
     const burning = new Set();
     for (const body of simulation.bodies) {
       if (victory || !body.userData.ownWave?.fire || body.userData.ownWave.remaining <= 0) continue;
@@ -441,7 +486,7 @@ function animate(timestamp) {
   if (!renderer || disposed || document.hidden) return;
   const delta = previousTime === undefined ? 0 : (timestamp - previousTime) / 1000;
   previousTime = timestamp;
-  if (!victory && simulation.active && simulation.advance(delta, viewTop, touchAiming ? 1.2 : 1)) needsRender = true;
+  if (simulation.active && simulation.advance(delta, viewTop, touchAiming ? 1.2 : 1)) needsRender = true;
   let orbitTransitioning = false;
   if (!orbitGesture && !gesture && Math.abs(orbitTarget - orbitAngle) > .0001) {
     orbitAngle += (orbitTarget - orbitAngle) * (1 - Math.exp(-12 * Math.min(delta, .1)));
@@ -482,12 +527,13 @@ function animate(timestamp) {
     victory.fireworks.update(victory.elapsed);
     needsRender = true;
     if (victory.elapsed >= VICTORY_DURATION) {
-      completedVictory = victory.scores;
+      completedVictory = victory.result;
       victory.fireworks.dispose();
       victory.finished = true;
     }
   }
-  if (match?.state.phase === 'turn' && simulation.readyFire) needsRender = true;
+  if ((match?.state.phase === 'turn' && (simulation.readyFire || match.state.computerCube?.fire)) ||
+      (match?.state.phase === 'settling' && match.state.reward)) needsRender = true;
   if (match?.state.phase === 'turn' && match.state.player === 'human' && match.state.remaining < 3 &&
       !window.matchMedia('(prefers-reduced-motion: reduce)').matches) needsRender = true;
   if (needsRender) draw();
@@ -596,7 +642,7 @@ function endDrag(event) {
   const impulse = event.button === 0 && event.isPrimary !== false && aimedThrow(gesture, end, origin, canvas.clientHeight, launcherUnitsPerPixel(), orbitAngle);
   const wasActive = simulation.active;
   if (impulse && match?.state.phase === 'turn' && match.state.player === 'human') {
-    if (simulation.addBlock(impulse, origin)) match.submit();
+    if (launchCurrentShot(impulse, origin)) match.submit();
   }
   cancelDrag();
   if (!wasActive && simulation.active && renderer && !document.hidden) {
@@ -615,6 +661,14 @@ function chooseAutomaticTarget(player) {
     y: target.y + 1, z: target.z + (Math.random() - .5) * .8 };
 }
 
+function launchCurrentShot(impulse, origin) {
+  if (!match.state.finalRound) return simulation.addBlock(impulse, origin);
+  const opponentOrigin = opponentLauncherPosition(viewTop, cameraTargetY, launchMargin, orbitAngle);
+  const opponentImpulse = opponentThrowVelocity(opponentOrigin, match.state.computerTarget);
+  return simulation.addFinalPair(impulse, origin, { ...match.state.computerCube, colour: playerColours.computer,
+    impulse: opponentImpulse, origin: opponentOrigin });
+}
+
 function automaticThrow(player) {
   if (!match || match.state.phase !== 'turn' || match.state.player !== player) return;
   const target = player === 'computer' && computerAim ? computerAim : chooseAutomaticTarget(player);
@@ -626,7 +680,7 @@ function automaticThrow(player) {
     origin = launcherPosition(viewTop, cameraTargetY, playerLaunchMargin, orbitAngle);
     impulse = ballisticVelocity(origin, target, 1.4);
   }
-  if (simulation.addBlock(impulse, origin)) {
+  if (launchCurrentShot(impulse, origin)) {
     match.submit();
     ui.hideAim();
     computerAim = undefined;
@@ -642,11 +696,17 @@ function opponentColour(human) {
   return `#${opponent.getHexString(THREE.SRGBColorSpace)}`;
 }
 
+function readWinStreak() {
+  try { return Math.max(0, Math.min(999, Number.parseInt(localStorage.getItem('inkclash-win-streak'), 10) || 0)); }
+  catch { return 0; }
+}
+
 function startMatch(humanColour) {
   const computerColour = opponentColour(humanColour);
+  const winStreak = readWinStreak();
   playerColours = { human: humanColour, computer: computerColour };
   ui.start(humanColour, computerColour);
-  match = createMatch({ simulation, humanColour, computerColour,
+  match = createMatch({ simulation, humanColour, computerColour, difficulty: Math.min(2, Math.floor(winStreak / 2)),
     onAutomaticThrow: automaticThrow,
     onChange(state) {
       const humanTurn = state.phase === 'turn' && state.player === 'human';
@@ -661,7 +721,7 @@ function startMatch(humanColour) {
       }
       handMotion.active = humanTurn;
       if (!humanTurn) handMotion.dragging = false;
-      const leader = state.scores.human === state.scores.computer ? null
+      const leader = state.phase === 'finished' ? state.winner : state.scores.human === state.scores.computer ? null
         : state.scores.human > state.scores.computer ? 'human' : 'computer';
       if (leader !== lastLeader) {
         lastLeader = leader;
@@ -670,9 +730,10 @@ function startMatch(humanColour) {
         document.body.style.setProperty('--leader-colour', leader ? playerColours[leader] : '#808080');
         document.body.style.setProperty('--leader-opacity', leader ? '.18' : '0');
       }
-      const uiState = `${state.phase}:${state.player}:${state.round}:${Math.ceil(state.remaining)}:${state.count}:${state.shotContacted}:${state.scores.human}:${state.scores.computer}:${state.selectedIndex}:${state.humanHand.length}`;
+      const rival = state.computerFeedback;
+      const uiState = `${state.phase}:${state.player}:${state.round}:${Math.ceil(state.remaining)}:${state.count}:${state.shotContacted}:${state.shotLanded}:${state.fullSpread}:${state.bigHit}:${state.reward?.number}:${rival?.count}:${rival?.shotContacted}:${rival?.shotLanded}:${rival?.fullSpread}:${rival?.bigHit}:${state.scores.human}:${state.scores.computer}:${state.selectedIndex}:${state.humanHand.length}`;
       if (uiState !== lastMatchUi) { lastMatchUi = uiState; ui.update(state); }
-      const ready = `${state.phase}:${state.player}:${simulation.readyNumber}:${simulation.readyFire}:${state.selectedIndex}:${state.humanHand.length}`;
+      const ready = `${state.phase}:${state.player}:${simulation.readyNumber}:${simulation.readyFire}:${state.selectedIndex}:${state.humanHand.length}:${state.reward?.number}:${state.computerCube?.number}`;
       if (ready !== lastReadyCube) { lastReadyCube = ready; needsRender = true; }
       const view = `${state.phase}:${state.player}:${state.round}`;
       if (view !== lastMatchView) {
@@ -682,7 +743,7 @@ function startMatch(humanColour) {
           launcher.position.copy(state.player === 'computer'
             ? opponentLauncherPosition(viewTop, cameraTargetY, launchMargin, orbitAngle) : launcherPosition(viewTop, cameraTargetY, playerLaunchMargin, orbitAngle));
           if (state.player === 'computer') {
-            computerAim = chooseAutomaticTarget('computer');
+            computerAim = state.computerTarget;
             orbitGesture = undefined;
             orbitTarget = computerViewForTarget(viewTop, cameraTargetY, launchMargin, orbitTarget, computerAim);
             if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { orbitAngle = orbitTarget; updateCameraOrbit(); }
@@ -691,21 +752,25 @@ function startMatch(humanColour) {
         if (state.phase !== 'turn' || state.player !== 'human') canvas.style.cursor = 'default';
       }
     },
-    onFinish(scores) {
-      const winner = scores.human === scores.computer ? null : scores.human > scores.computer ? 'human' : 'computer';
+    onFinish(result) {
+      const { winner } = result;
+      try {
+        const nextStreak = winner === 'human' ? winStreak + 1 : winner === 'computer' ? 0 : winStreak;
+        localStorage.setItem('inkclash-win-streak', String(nextStreak));
+      } catch { /* The game also works without persistent storage. */ }
       const colour = winner ? playerColours[winner] : playerColours;
       const spread = createVictorySpread(simulation.bodies, winner, colour);
       if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         spread.update(VICTORY_DURATION);
         needsRender = true;
-        ui.finish(scores);
+        ui.finish(result);
         return;
       }
-      const positions = new Map(simulation.bodies.map(body => {
+      const positions = new Map(simulation.bodies.filter(isArenaCube).map((body, index) => {
         const { x, y, z } = body.translation();
-        return [body.handle, { x, y, z }];
+        return [body.handle, { position: { x, y, z }, index }];
       }));
-      victory = { scores: { ...scores }, elapsed: 0, spread, positions, finished: false,
+      victory = { result, elapsed: 0, spread, positions, finished: false,
         fireworks: createVictoryFireworks(canvas, winner ? colour : [playerColours.human, playerColours.computer]) };
       needsRender = true;
     },

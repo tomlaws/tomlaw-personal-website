@@ -15,6 +15,12 @@ const COLOUR_DURATION = .85;
 const BLACK = new Color('#303030');
 let initialization;
 
+export function isArenaCube(body) {
+  const p = body.translation();
+  return body.userData.landed !== false && p.y >= -.15 &&
+    Math.abs(p.x) <= PLATFORM_SIZE / 2 + .35 && Math.abs(p.z) <= PLATFORM_SIZE / 2 + .35;
+}
+
 function randomRotation(random) {
   const u = random();
   const a = 2 * Math.PI * random();
@@ -54,7 +60,8 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
   let readyPlayer = null;
   const colourEvents = [];
   let lastShotId = 0;
-  let lastShotContacted = false;
+  let latestShotIds = [];
+  const contactedShots = new Set();
   let readyNumber = 1 + Math.floor(random() * 6);
   let readyFire = random() < fireChance && readyNumber > 1;
   const firstSide = Math.floor(random() * 4);
@@ -76,7 +83,7 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
     // The collider has the same rounded corners and outer dimensions as the mesh.
     const collider = world.createCollider(RAPIER.ColliderDesc.roundCuboid(halfCore, halfCore, halfCore, CUBE_RADIUS)
       .setMass(1).setFriction(.9).setRestitution(.05).setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS), body);
-    const wave = number ? { remaining: number, total: number, completed: 0, owner: body, fire, player } : null;
+    const wave = number ? { remaining: number, total: number, completed: 0, owner: body, fire, player, shotId } : null;
     body.userData = {
       colour: targetColour.clone(),
       fromColour: targetColour.clone(),
@@ -128,15 +135,16 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
   }
 
   function launchThrow(request) {
-    const { origin, impulse, colour, rotation, number, fire, player, shotId } = request;
-    createBody(origin, impulse, .2, colour, ++colourGeneration, rotation, number, fire, player, shotId);
+    const { origin, impulse, colour, rotation, number, fire, player, shotId, generation } = request;
+    createBody(origin, impulse, .2, colour, generation, rotation, number, fire, player, shotId);
   }
 
   function recordShotContact(body, otherHandle, other) {
-    if (lastShotContacted || !body || !lastShotId || body.userData.shotId !== lastShotId ||
+    const shotId = body?.userData.shotId;
+    if (!latestShotIds.includes(shotId) || contactedShots.has(shotId) ||
         (otherHandle !== ground.handle && !other?.userData.landed)) return;
     const p = body.translation();
-    if (p.y >= -.15 && Math.abs(p.x) <= halfGround + .5 && Math.abs(p.z) <= halfGround + .5) lastShotContacted = true;
+    if (p.y >= -.15 && Math.abs(p.x) <= halfGround + .5 && Math.abs(p.z) <= halfGround + .5) contactedShots.add(shotId);
   }
 
   function updateContacts() {
@@ -175,7 +183,7 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
         if (wave.player !== null) {
           const previousPlayer = state.player;
           state.player = wave.player;
-          if (previousPlayer !== state.player) colourEvents.push({ player: state.player, previousPlayer, body });
+          if (previousPlayer !== state.player) colourEvents.push({ player: state.player, previousPlayer, body, shotId: wave.shotId });
         }
       }
     }
@@ -210,17 +218,24 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
     }
   }
 
+  function arenaSettled() {
+    if (queued.length || initialLaunched < CUBE_COUNT) return false;
+    return bodies.every(body => body.userData.progress >= 1 && (body.isSleeping() ||
+      (body.translation().y < -CUBE_SIZE && body.linvel().y <= 0)));
+  }
+
   function finishStalledWaves() {
-    // Moving cubes or a colour transition can create another eligible contact.
-    // Only close unused budgets after the entire pile has settled.
-    if (queued.length || initialLaunched < CUBE_COUNT ||
-        bodies.some(body => !body.isSleeping() || body.userData.progress < 1)) return;
+    // Below the top of the cliff, falling cubes can no longer change the arena.
+    // Resolve the shot once its remaining contacts and colour transitions settle.
+    if (!arenaSettled()) return;
     for (const body of bodies) {
-      const wave = body.userData.ownWave;
-      if (!wave) continue;
-      wave.remaining = 0;
-      body.userData.number = 0;
-      body.userData.ownWave = null;
+      const state = body.userData;
+      if (state.wave) state.wave.remaining = 0;
+      if (state.ownWave) {
+        state.ownWave.remaining = 0;
+        state.number = 0;
+        state.ownWave = null;
+      }
     }
   }
 
@@ -234,12 +249,44 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
     bodies.splice(index, 1);
   }
 
+  function shotRequest(impulse, origin, rotation = { x: 0, y: 0, z: 0, w: 1 }) {
+    if (disposed || !impulse || !origin) return null;
+    if (![impulse.x, impulse.y, impulse.z, origin.x, origin.y, origin.z].every(Number.isFinite)) return null;
+    const speed = Math.hypot(impulse.x, impulse.y, impulse.z);
+    const scale = Math.min(1, 18 / Math.max(speed, .001));
+    return { impulse: { x: impulse.x * scale, y: impulse.y * scale, z: impulse.z * scale },
+      origin: { ...origin }, rotation: { ...rotation } };
+  }
+
+  function enqueueShots(requests) {
+    // Paired final shots share a generation: the first contact claims a cube,
+    // and neither simultaneous wave gets automatic priority over the other.
+    const generation = ++colourGeneration;
+    const batch = requests.map(request => ({ ...request, generation, shotId: ++lastShotId }));
+    latestShotIds = batch.map(request => request.shotId);
+    contactedShots.clear();
+    queued.push(batch);
+    readyColour = randomColour(random);
+    readyNumber = 1 + Math.floor(random() * 6);
+    readyFire = random() < fireChance && readyNumber > 1;
+    return true;
+  }
+
+  function shotLanded(shotId) {
+    return shotId > 0 && bodies.some(body => body.userData.shotId === shotId && isArenaCube(body));
+  }
+
   return {
     bodies,
     get readyColour() { return readyColour; },
     get readyNumber() { return readyNumber; },
     get readyFire() { return readyFire; },
-    get shotContacted() { return lastShotContacted; },
+    get shotContacted() { return contactedShots.has(lastShotId); },
+    get shotId() { return lastShotId; },
+    get shotIds() { return [...latestShotIds]; },
+    get shotLanded() { return shotLanded(lastShotId); },
+    shotStatus(shotId) { return { contacted: contactedShots.has(shotId), landed: shotLanded(shotId) }; },
+    get arenaSettled() { return !disposed && arenaSettled(); },
     setReadyColour(colour, player = null) {
       readyColour = new Color(colour);
       readyPlayer = player;
@@ -251,19 +298,20 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
       return true;
     },
     drainColourEvents() { return colourEvents.splice(0); },
-    addBlock(impulse, origin, rotation = { x: 0, y: 0, z: 0, w: 1 }) {
-      if (disposed || !impulse || !origin) return false;
-      if (![impulse.x, impulse.y, impulse.z, origin.x, origin.y, origin.z].every(Number.isFinite)) return false;
-      const speed = Math.hypot(impulse.x, impulse.y, impulse.z);
-      const scale = Math.min(1, 18 / Math.max(speed, .001));
-      const shotId = ++lastShotId;
-      lastShotContacted = false;
-      queued.push({ impulse: { x: impulse.x * scale, y: impulse.y * scale, z: impulse.z * scale },
-        origin: { ...origin }, rotation: { ...rotation }, colour: readyColour, number: readyNumber, fire: readyFire, player: readyPlayer, shotId });
-      readyColour = randomColour(random);
-      readyNumber = 1 + Math.floor(random() * 6);
-      readyFire = random() < fireChance && readyNumber > 1;
-      return true;
+    addBlock(impulse, origin, rotation) {
+      const request = shotRequest(impulse, origin, rotation);
+      if (!request) return false;
+      return enqueueShots([{ ...request, colour: readyColour, number: readyNumber, fire: readyFire, player: readyPlayer }]);
+    },
+    addFinalPair(impulse, origin, opponent) {
+      const human = shotRequest(impulse, origin);
+      const computer = shotRequest(opponent?.impulse, opponent?.origin);
+      if (!human || !computer || !Number.isInteger(opponent.number) || opponent.number < 1 || opponent.number > 6 ||
+          (opponent.fire && opponent.number === 1)) return false;
+      return enqueueShots([
+        { ...human, colour: readyColour, number: readyNumber, fire: readyFire, player: readyPlayer },
+        { ...computer, colour: new Color(opponent.colour), number: opponent.number, fire: opponent.fire, player: 'computer' },
+      ]);
     },
     get active() {
       return !disposed && (queued.length > 0 || initialLaunched < CUBE_COUNT || bodies.some(body => !body.isSleeping() || body.userData.progress < 1));
@@ -278,8 +326,11 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
         accumulator -= STEP;
         elapsed += STEP;
         if (elapsed >= nextDrop && (queued.length > 0 || initialLaunched < CUBE_COUNT)) {
-          if (queued.length) launchThrow(queued.shift());
-          else launchInitial(viewTop);
+          if (queued.length) {
+            const batch = queued.shift();
+            if (batch.length === 2 && random() < .5) batch.reverse();
+            for (const request of batch) launchThrow(request);
+          } else launchInitial(viewTop);
           nextDrop = elapsed + .115 + .055 * random();
         }
         world.step(events);
@@ -301,6 +352,8 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
       disposed = true;
       queued.length = 0;
       colourEvents.length = 0;
+      contactedShots.clear();
+      latestShotIds = [];
       cubeByCollider.clear();
       events.free();
       world.free();

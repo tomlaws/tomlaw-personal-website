@@ -202,6 +202,13 @@ try {
   settle();
   assert.equal(alone.userData.number, 0, 'An isolated settled cube hides its unused number');
   assert.equal(simulation.shotContacted, true, 'landing directly on the platform triggers contact');
+  assert.equal(simulation.shotLanded, true, 'The actual settled projectile remains in the arena');
+  alone.setTranslation({ x: 12, y: -2, z: 12 }, true);
+  alone.setLinvel({ x: 0, y: -3, z: 0 }, true);
+  assert.equal(simulation.active, true, 'A fallen cube is still animated');
+  assert.equal(simulation.arenaSettled, true, 'A descending cube below the cliff cannot delay the next turn');
+  assert.equal(simulation.shotLanded, false, 'A fallen projectile earns no landing bonus');
+  settle();
   simulation.addBlock({ x: 0, y: 0, z: 0 }, { x: 12, y: 4, z: 12 });
   assert.equal(simulation.shotContacted, false, 'each new shot resets the contact flag');
   settle();
@@ -306,7 +313,7 @@ async function checkContactMode(fire) {
     assert.equal(first.userData.generation, 1, 'Direct contact colours the first cube');
     assert.ok(sawTransition, 'The colour transition was observed before scoring');
     assert.equal(first.userData.player, 'human', 'A hit takes ownership from the opponent');
-    assert.ok(colourEvents.some(event => event.body === first && event.previousPlayer === 'computer' && event.player === 'human'), 'Recolouring reports the previous and new owner');
+    assert.ok(colourEvents.some(event => event.body === first && event.previousPlayer === 'computer' && event.player === 'human' && event.shotId === world.shotId), 'Recolouring reports the previous and new owner');
     assert.equal(indirect, fire, fire ? 'Fire spreads through an indirect contact' : 'Ordinary colour does not spread indirectly');
   } finally { world.dispose(); }
 }
@@ -333,4 +340,37 @@ try {
   assert.equal(dealtCubeWorld.bodies[0].userData.number, 6, 'The throw retains the dealt number');
   assert.equal(dealtCubeWorld.bodies[0].userData.ownWave.fire, true, 'The throw retains its dealt special ability');
 } finally { dealtCubeWorld.dispose(); }
+// Both final cubes launch on the same physics step and share capture priority.
+let pairSeed = 19;
+const pairWorld = await createFallingCubes(() => ((pairSeed = Math.imul(pairSeed, 1664525) + 1013904223 | 0) >>> 0) / 4294967296);
+try {
+  for (let i = 0; i < 1800 && pairWorld.active; i++) pairWorld.advance(1 / 60, 7);
+  const [target, ...rest] = pairWorld.bodies;
+  for (const body of rest) body.setTranslation({ x: 0, y: -100, z: 0 }, true);
+  pairWorld.advance(1 / 30, 7);
+  target.setTranslation({ x: 0, y: .51, z: 0 }, true);
+  target.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
+  target.setLinvel({ x: 0, y: 0, z: 0 }, true);
+  target.setAngvel({ x: 0, y: 0, z: 0 }, true);
+  pairWorld.setReadyColour('#55d8ca', 'human');
+  pairWorld.setReadyCube(1);
+  assert.equal(pairWorld.addFinalPair({ x: 0, y: 0, z: 0 }, { x: -.55, y: 1.55, z: 0 }, {
+    impulse: { x: 0, y: 0, z: 0 }, origin: { x: .55, y: 1.55, z: 0 }, colour: '#ff7755', number: 1, fire: false,
+  }), true);
+  for (let i = 0; i < 30 && pairWorld.bodies.length === 1; i++) pairWorld.advance(1 / 60, 7);
+  const projectiles = pairWorld.bodies.filter(body => body !== target);
+  assert.equal(projectiles.length, 2, 'The two final projectiles spawn together');
+  assert.equal(projectiles[0].userData.generation, projectiles[1].userData.generation, 'Neither wave has a later-generation advantage');
+  const [humanId, computerId] = pairWorld.shotIds;
+  assert.equal(projectiles.find(body => body.userData.shotId === humanId).userData.player, 'human');
+  assert.equal(projectiles.find(body => body.userData.shotId === computerId).userData.player, 'computer');
+  const conversions = [];
+  for (let i = 0; i < 1800 && pairWorld.active; i++) {
+    pairWorld.advance(1 / 60, 7);
+    conversions.push(...pairWorld.drainColourEvents());
+  }
+  assert.equal(conversions.filter(event => event.body === target).length, 1, 'A contested final cube is claimed by one contact wave');
+  assert.equal(pairWorld.shotStatus(humanId).contacted, true);
+  assert.equal(pairWorld.shotStatus(computerId).contacted, true);
+} finally { pairWorld.dispose(); }
 console.log('Isometric: drag direction and speed, perspective, tap rejection, foreground launches, cliff removal, numbered cubes and bounded successive colour waves passed.');
