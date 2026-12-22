@@ -1,5 +1,6 @@
 export const CAMERA_TARGET_Y = .9;
 export const LAUNCHER_MARGIN = 2.25;
+export const AIM_REACH_MULTIPLIER = 1.05;
 const MOTION_WINDOW_MS = 90;
 const RELEASE_SENSITIVITY = .5;
 const MAX_RELEASE_SPEED = 10;
@@ -79,7 +80,7 @@ export function launcherDragOffset(dx, dy, unitsPerPixel, alignDepth = false) {
 export function aimedThrow(start, end, origin, viewportHeight, unitsPerPixel, rotation = 0) {
   const dx = end.x - start.x, dy = end.y - start.y;
   if (Math.hypot(dx, dy) < 12) return null;
-  const offset = rotateAroundY(launcherDragOffset(dx, dy, unitsPerPixel, true), rotation);
+  const offset = rotateAroundY(launcherDragOffset(dx, dy, unitsPerPixel * AIM_REACH_MULTIPLIER, true), rotation);
   const target = { x: origin.x + offset.x, y: origin.y + offset.y, z: origin.z + offset.z };
   const flick = throwFromDrag(start, end, viewportHeight, unitsPerPixel);
   const speed = flick ? Math.hypot(flick.x, flick.y, flick.z) : 0;

@@ -86,7 +86,7 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
       .setCcdEnabled(true));
     // The collider has the same rounded corners and outer dimensions as the mesh.
     const collider = world.createCollider(RAPIER.ColliderDesc.roundCuboid(halfCore, halfCore, halfCore, CUBE_RADIUS)
-      .setMass(1).setFriction(.9).setRestitution(.05).setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS), body);
+      .setMass(shotId > 0 ? 1.1 : 1).setFriction(.9).setRestitution(.05).setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS), body);
     const wave = number ? { remaining: number, total: number, completed: 0, owner: body, fire, player, shotId } : null;
     body.userData = {
       colour: targetColour.clone(),

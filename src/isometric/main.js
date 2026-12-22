@@ -3,7 +3,7 @@ import { attribute, bumpMap, float, mix, normalView, normalWorld, positionWorld,
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { contactShadows, studioEnvironment } from './studio-lighting.js';
 import { createFallingCubes, isArenaCube, CUBE_SIZE, CUBE_RADIUS, PLATFORM_SIZE, PLATFORM_RADIUS, CLIFF_DEPTH } from './physics.js';
-import { CAMERA_TARGET_Y, aimedThrow, arenaSwipeTarget, ballisticVelocity, cameraDistance, classifyLauncherGesture, computerViewForTarget, countdownShake, launcherMarginForViewport, playerLauncherMarginForViewport, launcherPosition, opponentLauncherPosition, opponentThrowVelocity, recordDragMotion, rotateAroundY } from './throw-gesture.js';
+import { AIM_REACH_MULTIPLIER, CAMERA_TARGET_Y, aimedThrow, arenaSwipeTarget, ballisticVelocity, cameraDistance, classifyLauncherGesture, computerViewForTarget, countdownShake, launcherMarginForViewport, playerLauncherMarginForViewport, launcherPosition, opponentLauncherPosition, opponentThrowVelocity, recordDragMotion, rotateAroundY } from './throw-gesture.js';
 import { createGameUI } from './game-ui.js';
 import { createTakeoverEffects } from './takeover-effects.js';
 import { createMatch, draggedHandPosition, movingHandOffset, nearestHandIndex, TURN_SECONDS } from './match.js';
@@ -692,7 +692,7 @@ function moveDrag(event) {
       moveHandSwipe(dx, handSpacing());
       ui.hideAim();
     } else if (gesture.mode === 'throw') {
-      ui.showAim(gesture.anchorX, gesture.anchorY, gesture.anchorX + dx, gesture.anchorY + dy);
+      ui.showAim(gesture.anchorX, gesture.anchorY, gesture.anchorX + dx * AIM_REACH_MULTIPLIER, gesture.anchorY + dy * AIM_REACH_MULTIPLIER);
     }
   } else if (event.pointerType === 'mouse' && match?.state.phase === 'turn' && match.state.player === 'human') {
     canvas.style.cursor = overLauncher(event) ? 'grab' : 'default';

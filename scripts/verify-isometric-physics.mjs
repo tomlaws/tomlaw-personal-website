@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createFallingCubes, CUBE_COUNT } from '../src/isometric/physics.js';
-import { CAMERA_TARGET_Y, LAUNCHER_MARGIN, aimedThrow, arenaSwipeTarget, classifyLauncherGesture, computerViewForTarget, countdownShake, launcherDragOffset, launcherMarginForViewport, playerLauncherMarginForViewport, launcherPosition, opponentLauncherPosition, opponentThrowVelocity, recordDragMotion, rotateAroundY, throwFromDrag } from '../src/isometric/throw-gesture.js';
+import { AIM_REACH_MULTIPLIER, CAMERA_TARGET_Y, LAUNCHER_MARGIN, aimedThrow, ballisticVelocity, arenaSwipeTarget, classifyLauncherGesture, computerViewForTarget, countdownShake, launcherDragOffset, launcherMarginForViewport, playerLauncherMarginForViewport, launcherPosition, opponentLauncherPosition, opponentThrowVelocity, recordDragMotion, rotateAroundY, throwFromDrag } from '../src/isometric/throw-gesture.js';
 
 assert.equal(arenaSwipeTarget(0, 100, 5), -Math.PI / 2, 'A right swipe turns one corner');
 assert.equal(arenaSwipeTarget(0, -100, 5), Math.PI / 2, 'A left swipe turns one corner');
@@ -46,10 +46,17 @@ assert.ok(Math.abs((2 * phoneOffset.y - phoneOffset.x - phoneOffset.z) / Math.sq
 const zoomedViewTop = 12.4, phoneOrigin = launcherPosition(zoomedViewTop, phoneTargetY);
 const unitsPerPixel = 2 * zoomedViewTop / 844;
 const aimStart = { x: 195, y: 770, time: 0 };
-const aimEnd = { x: 195, y: 770 - (zoomedViewTop - LAUNCHER_MARGIN) / unitsPerPixel, time: 500 };
+const aimEnd = { x: 195, y: 770 - (zoomedViewTop - LAUNCHER_MARGIN) / (unitsPerPixel * AIM_REACH_MULTIPLIER), time: 500 };
 recordDragMotion(aimStart, aimEnd);
 const aimed = aimedThrow(aimStart, aimEnd, phoneOrigin, 844, unitsPerPixel);
 assert.ok(aimed && aimed.x < 0 && aimed.z < 0 && aimed.y > 0, 'Aiming at the arena launches toward it from the near side');
+const fullDrag = { x: 40, y: -180 };
+const originalOffset = launcherDragOffset(fullDrag.x, fullDrag.y, unitsPerPixel, true);
+const originalTarget = { x: phoneOrigin.x + originalOffset.x, y: phoneOrigin.y + originalOffset.y, z: phoneOrigin.z + originalOffset.z };
+const shortSwipe = aimedThrow({ x: 0, y: 0, time: 0 }, { x: fullDrag.x / AIM_REACH_MULTIPLIER, y: fullDrag.y / AIM_REACH_MULTIPLIER, time: 400 }, phoneOrigin, 844, unitsPerPixel);
+const originalAim = ballisticVelocity(phoneOrigin, originalTarget, 1.5);
+assert.equal(AIM_REACH_MULTIPLIER, 1.05);
+for (const axis of ['x', 'y', 'z']) assert.ok(Math.abs(shortSwipe[axis] - originalAim[axis]) < 1e-9, 'A five-percent reach increase shortens the required swipe');
 for (const rotation of [Math.PI / 4, Math.PI / 2, Math.PI, -Math.PI / 2]) {
   const rotatedOrigin = launcherPosition(zoomedViewTop, phoneTargetY, LAUNCHER_MARGIN, rotation);
   const expectedOrigin = rotateAroundY(phoneOrigin, rotation);
@@ -133,6 +140,7 @@ try {
   settle();
   assert.ok(simulation.bodies.length > 0 && simulation.bodies.length < CUBE_COUNT, 'Some cubes fall from the initial cliff');
   assert.ok(simulation.bodies.every(body => body.userData.generation === 0 && body.userData.number === 0 && body.userData.player === null), 'Initial cubes are neutral and unnumbered');
+  assert.ok(simulation.bodies.every(body => Math.abs(body.mass() - 1) < 1e-5), 'Initial arena cubes retain their original mass');
   const origin = { x: 4.6, y: .8, z: 4.6 };
   assert.equal(simulation.addBlock(null, origin), false, 'Tapping cannot add a cube');
   assert.equal(simulation.active, false);
@@ -146,6 +154,7 @@ try {
   simulation.advance(1 / 60, 7);
   const thrown = simulation.bodies.find(body => !initial.has(body.handle));
   assert.ok(thrown && Math.abs(thrown.translation().x - origin.x) < 1 && Math.abs(thrown.translation().y - origin.y) < 1, 'Thrown cube starts at the launcher');
+  assert.ok(Math.abs(thrown.mass() - 1.1) < 1e-5, 'The launched cube is ten percent heavier');
   assert.equal(thrown.userData.landed, false, 'An airborne projectile is not yet on the arena');
   assert.equal(simulation.shotContacted, false, 'the contact flag remains false during flight');
   assert.ok(thrown.linvel().x < 0 && thrown.linvel().z < 0 && thrown.linvel().y > 0, 'An upward drag launches toward the platform');
@@ -360,6 +369,7 @@ try {
   for (let i = 0; i < 30 && pairWorld.bodies.length === 1; i++) pairWorld.advance(1 / 60, 7);
   const projectiles = pairWorld.bodies.filter(body => body !== target);
   assert.equal(projectiles.length, 2, 'The two final projectiles spawn together');
+  assert.ok(projectiles.every(body => Math.abs(body.mass() - 1.1) < 1e-5), 'Both final shots have the heavier projectile mass');
   assert.equal(projectiles[0].userData.generation, projectiles[1].userData.generation, 'Neither wave has a later-generation advantage');
   const [humanId, computerId] = pairWorld.shotIds;
   assert.equal(projectiles.find(body => body.userData.shotId === humanId).userData.player, 'human');
