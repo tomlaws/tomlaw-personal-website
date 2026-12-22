@@ -1,3 +1,5 @@
+import { PROJECTILE_DAMPING, PROJECTILE_GRAVITY } from './trajectory.js';
+
 export const CAMERA_TARGET_Y = .9;
 export const LAUNCHER_MARGIN = 2.25;
 export const AIM_REACH_MULTIPLIER = 1.05;
@@ -88,11 +90,19 @@ export function aimedThrow(start, end, origin, viewportHeight, unitsPerPixel, ro
   return ballisticVelocity(origin, target, duration);
 }
 
+// Once shown, launch the exact trajectory the player saw. A release can
+// arrive between animation frames or after their finger has slowed down.
+export function releasedAim(start, end, origin, viewportHeight, unitsPerPixel, rotation = 0) {
+  if (start.preview) return start.preview;
+  const velocity = aimedThrow(start, end, origin, viewportHeight, unitsPerPixel, rotation);
+  return velocity ? { origin, velocity } : null;
+}
+
 export function ballisticVelocity(origin, target, duration = 1.4) {
-  const damping = .2;
+  const damping = PROJECTILE_DAMPING;
   const travel = (1 - Math.exp(-damping * duration)) / damping;
   return { x: (target.x - origin.x) / travel, z: (target.z - origin.z) / travel,
-    y: (target.y - origin.y + 15 * (duration - travel) / damping) / travel };
+    y: (target.y - origin.y + PROJECTILE_GRAVITY * (duration - travel) / damping) / travel };
 }
 
 // Give the opponent a visible upward arc, while keeping the launch within

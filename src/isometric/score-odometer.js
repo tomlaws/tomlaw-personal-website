@@ -15,10 +15,10 @@ export function scoreReels(previous, next) {
   });
 }
 
-export function createScoreOdometer(element) {
-  let current = 0;
+export function createScoreOdometer(element, initialValue = 0) {
+  let current = initialValue;
   let revision = 0;
-  element.setAttribute('aria-label', '0');
+  element.setAttribute('aria-label', String(initialValue));
   return {
     update(value, reducedMotion = false) {
       if (value === current) return;

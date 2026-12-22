@@ -1,5 +1,9 @@
 import { FIRE_COLOUR_THRESHOLD, MATCH_INTRO_MS, MATCH_ROUNDS, TURN_SECONDS } from './match.js';
 import { createScoreOdometer } from './score-odometer.js';
+import { createTurnCue } from './turn-cue.js';
+import { createCountdownBorder } from './countdown-border.js';
+import { clipAimPaths } from './aim-path.js';
+import { createHudMotion } from './hud-motion.js';
 
 // Exact count of valid 24-bit hex colours; verified against the rules below.
 export const VALID_COLOUR_COUNT = 15_541_658;
@@ -36,30 +40,43 @@ export function formatScoreChange(count) {
   return count >= 0 ? `+${count}` : `${count}`;
 }
 
+export function updateCelebrationHud(root, finished) {
+  root.querySelector('#shot-feedback').hidden = finished;
+  if (!finished) return;
+  root.querySelector('#aim-guide').setAttribute('hidden', '');
+  root.querySelector('#reward-ember').hidden = true;
+  root.querySelectorAll('.fall-cue').forEach(cue => cue.remove());
+}
+
 export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
   onHandDragStart = () => true, onHandDragMove = () => {}, onHandDragEnd = () => {} }) {
   const root = document.createElement('div');
   root.className = 'game-ui';
   root.innerHTML = `
     <section class="match-bar" id="match-bar" hidden aria-label="Arena ownership">
-      <div class="player-group"><div class="player-card" id="human-card"><span class="player-dot" id="human-dot"></span><span class="player-name">YOU<small id="human-hex"></small></span><strong id="human-score">0</strong></div><div class="fire-progress" id="human-fire-progress" role="progressbar" aria-label="Your progress to a fire cube" aria-valuemin="0" aria-valuemax="${FIRE_COLOUR_THRESHOLD}" aria-valuenow="0"><div class="fire-progress-pips" id="human-fire-pips" aria-hidden="true">${'<i></i>'.repeat(FIRE_COLOUR_THRESHOLD)}</div></div></div>
-      <div class="turn-status"><small class="round-label" id="round-label">ROUND 1 / ${MATCH_ROUNDS}</small><span id="turn-label">YOUR TURN</span><strong id="timer">${TURN_SECONDS}<span>s</span></strong></div>
-      <div class="player-group opponent"><div class="player-card opponent" id="computer-card"><strong id="computer-score">0</strong><span class="player-name">COMPUTER<small id="computer-hex"></small></span><span class="player-dot" id="computer-dot"></span></div><div class="fire-progress" id="computer-fire-progress" role="progressbar" aria-label="Computer progress to a fire cube" aria-valuemin="0" aria-valuemax="${FIRE_COLOUR_THRESHOLD}" aria-valuenow="0"><div class="fire-progress-pips" id="computer-fire-pips" aria-hidden="true">${'<i></i>'.repeat(FIRE_COLOUR_THRESHOLD)}</div></div></div>
+      <div class="player-group"><div class="player-card" id="human-card"><span class="player-dot" id="human-dot"></span><span class="player-name">YOU<small id="human-hex"></small></span><strong id="human-score">0</strong><span class="screen-reader-only" id="human-time" role="timer"></span><svg class="countdown-border" id="human-countdown" aria-hidden="true" hidden><rect width="100%" height="100%" rx="16" pathLength="100" /></svg></div><div class="fire-progress" id="human-fire-progress" role="progressbar" aria-label="Your progress to a fire cube" aria-valuemin="0" aria-valuemax="${FIRE_COLOUR_THRESHOLD}" aria-valuenow="0"><div class="fire-progress-pips" id="human-fire-pips" aria-hidden="true">${'<i></i>'.repeat(FIRE_COLOUR_THRESHOLD)}</div></div></div>
+      <div class="turn-status"><small class="round-label">ROUND</small><strong id="round-number">1</strong></div>
+      <div class="player-group opponent"><div class="player-card opponent" id="computer-card"><strong id="computer-score">0</strong><span class="player-name">COMPUTER<small id="computer-hex"></small></span><span class="player-dot" id="computer-dot"></span><span class="screen-reader-only" id="computer-time" role="timer"></span><svg class="countdown-border" id="computer-countdown" aria-hidden="true" hidden><rect width="100%" height="100%" rx="16" pathLength="100" /></svg></div><div class="fire-progress" id="computer-fire-progress" role="progressbar" aria-label="Computer progress to a fire cube" aria-valuemin="0" aria-valuemax="${FIRE_COLOUR_THRESHOLD}" aria-valuenow="0"><div class="fire-progress-pips" id="computer-fire-pips" aria-hidden="true">${'<i></i>'.repeat(FIRE_COLOUR_THRESHOLD)}</div></div></div>
     </section>
     <div class="match-start" id="match-start" role="status" style="--intro-duration:${MATCH_INTRO_MS}ms" hidden><strong>START</strong></div>
+    <div class="turn-cue" id="turn-cue" role="status" aria-live="polite" hidden><div class="turn-cue-title"><span>YOUR</span> <strong>TURN!</strong></div></div>
     <div class="shot-feedback" id="shot-feedback" aria-live="polite">
       <div class="gain" id="gain"></div>
       <div class="shot-bonuses"><span class="shot-bonus takeover-bonus" id="takeover-bonus" hidden><span aria-hidden="true">✦</span> TAKEOVER! <b hidden></b></span><span class="shot-bonus knockout-bonus" id="knockout-bonus" hidden><span aria-hidden="true">↘</span> KNOCKOUT! <b hidden></b></span><span class="shot-bonus big-hit-bonus" id="big-hit-bonus" hidden><span aria-hidden="true">✶</span> BIG HIT!</span><span class="shot-bonus spread-bonus" id="full-spread-bonus" hidden><span aria-hidden="true">✦</span> FULL SPREAD!</span><span class="shot-bonus landing-bonus" id="landing-bonus" hidden><span aria-hidden="true">◆</span> LANDED! <b>+1</b></span></div>
       <span class="shot-bonus fire-unlocked" id="fire-unlocked-bonus" hidden><span aria-hidden="true">✧</span> CUBE IGNITED!</span>
     </div>
     <div class="reward-ember" id="reward-ember" aria-hidden="true" hidden></div>
-    <div class="aim-guide" id="aim-guide" hidden aria-hidden="true"></div>
+    <svg class="aim-guide" id="aim-guide" hidden aria-hidden="true"><path id="aim-path-halo" /><path id="aim-path" /><circle id="aim-end" r="3" /><g id="aim-impact" hidden><line id="aim-impact-tether" /><path id="aim-impact-halo" /><path id="aim-impact-ring" /><circle id="aim-impact-centre" r="3" /></g></svg>
     <div class="cube-hand" id="cube-hand" role="listbox" aria-label="Choose a cube to throw" hidden></div>
     <div class="game-overlay" id="setup-overlay"><div class="setup-card"><p class="eyebrow">InkClash</p><h1>Pick your colour<span>.</span></h1><p class="colour-count"><strong>${VALID_COLOUR_COUNT.toLocaleString('en-US')}</strong> valid hex colours available</p><div class="picker-layout"><div class="wheel-wrap"><canvas id="colour-wheel" width="220" height="220" aria-label="Colour wheel; use the hex field for keyboard entry"></canvas><span id="wheel-marker"></span></div><div class="picker-controls"><label for="colour-value">YOUR COLOUR</label><div class="hex-control"><input id="colour-value" value="#55D8CA" spellcheck="false" maxlength="7" aria-label="Colour hex code"></div><label for="colour-brightness">BRIGHTNESS</label><input type="range" min="45" max="100" value="100" id="colour-brightness" aria-label="Colour brightness"></div></div><p id="colour-error" class="colour-error" role="alert" hidden>Choose a brighter colour so it’s distinct from the black cubes.</p><button id="start-game" type="button">LET’S PLAY <span>↗</span></button></div></div>
     <div class="game-overlay" id="result-overlay" hidden><div class="setup-card result-card" role="dialog" aria-modal="true" aria-labelledby="result-title"><h1 id="result-title"></h1><p class="result-detail" id="result-detail"></p><div class="result-scores" aria-label="Final arena ownership"><div class="result-score"><span class="result-player"><i id="result-human-dot"></i>YOU</span><strong id="result-human-score"></strong><small>CUBES</small></div><span class="result-divider" aria-hidden="true">/</span><div class="result-score"><span class="result-player"><i id="result-computer-dot"></i>COMPUTER</span><strong id="result-computer-score"></strong><small>CUBES</small></div></div><button type="button" id="play-again">PLAY AGAIN <span>↗</span></button></div></div>`;
   document.body.append(root);
   const get = id => root.querySelector(`#${id}`);
+  const hudMotion = createHudMotion(get('match-bar'));
+  const turnCue = createTurnCue(get('turn-cue'));
   const scoreOdometers = { human: createScoreOdometer(get('human-score')), computer: createScoreOdometer(get('computer-score')) };
+  const roundOdometer = createScoreOdometer(get('round-number'), 1);
+  const countdownBorders = { human: createCountdownBorder(get('human-countdown'), TURN_SECONDS), computer: createCountdownBorder(get('computer-countdown'), TURN_SECONDS) };
   const wheel = get('colour-wheel');
   const ctx = wheel.getContext('2d');
   const marker = get('wheel-marker');
@@ -292,21 +309,36 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
       root.append(cue);
       cue.addEventListener('animationend', () => cue.remove(), { once: true });
     },
-    showAim(x1, y1, x2, y2, colour = 'var(--your-colour)') {
+    showAim(points, marker, colour = 'var(--your-colour)', launcherRadius = 0) {
       const line = get('aim-guide');
-      const dx = x2 - x1, dy = y2 - y1;
       line.style.setProperty('--aim-colour', colour);
-      line.hidden = Math.hypot(dx, dy) < 12;
-      line.style.left = `${x1}px`;
-      line.style.top = `${y1}px`;
-      line.style.width = `${Math.hypot(dx, dy)}px`;
-      line.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
+      line.toggleAttribute('hidden', points.length < 2);
+      if (points.length < 2) return;
+      const path = clipAimPaths(points, launcherRadius).map(section =>
+        section.map((point, index) => `${index ? 'L' : 'M'}${point.x.toFixed(1)} ${point.y.toFixed(1)}`).join(' ')).join(' ');
+      get('aim-path-halo').setAttribute('d', path);
+      get('aim-path').setAttribute('d', path);
+      const end = points[points.length - 1];
+      get('aim-end').setAttribute('cx', end.x);
+      get('aim-end').setAttribute('cy', end.y);
+      get('aim-end').toggleAttribute('hidden', Boolean(marker) || Math.hypot(end.x - points[0].x, end.y - points[0].y) < launcherRadius);
+      get('aim-impact').toggleAttribute('hidden', !marker);
+      if (marker) {
+        const ring = `${marker.ring.map((point, index) => `${index ? 'L' : 'M'}${point.x.toFixed(1)} ${point.y.toFixed(1)}`).join(' ')} Z`;
+        get('aim-impact-halo').setAttribute('d', ring);
+        get('aim-impact-ring').setAttribute('d', ring);
+        get('aim-impact-centre').setAttribute('cx', marker.centre.x);
+        get('aim-impact-centre').setAttribute('cy', marker.centre.y);
+        const tether = get('aim-impact-tether');
+        tether.setAttribute('x1', marker.impact.x); tether.setAttribute('y1', marker.impact.y);
+        tether.setAttribute('x2', marker.centre.x); tether.setAttribute('y2', marker.centre.y);
+      }
     },
-    hideAim() { get('aim-guide').hidden = true; },
+    hideAim() { get('aim-guide').setAttribute('hidden', ''); },
     start(human, computer) {
       playerColours = { human, computer };
       get('setup-overlay').hidden = true;
-      get('match-bar').hidden = false;
+      hudMotion.update(true, window.matchMedia('(prefers-reduced-motion: reduce)').matches);
       get('cube-hand').hidden = false;
       get('human-dot').style.background = human;
       get('computer-dot').style.background = computer;
@@ -317,22 +349,28 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
     update(state) {
       const { phase, player, round, remaining, scores, fireProgress, humanHand, selectedIndex, reward } = state;
       const humanTurn = phase === 'turn' && player === 'human';
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      hudMotion.update(phase !== 'finished', reducedMotion);
+      updateCelebrationHud(root, phase === 'finished');
+      turnCue.update(phase, player);
       get('cube-hand').hidden = !humanTurn;
       updateHand(humanHand, selectedIndex, humanTurn);
       get('match-start').hidden = phase !== 'intro';
-      get('round-label').textContent = `ROUND ${Math.min(round, MATCH_ROUNDS)} / ${MATCH_ROUNDS}`;
       get('human-card').classList.toggle('active', humanTurn);
       get('computer-card').classList.toggle('active', phase === 'turn' && player === 'computer');
-      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      roundOdometer.update(Math.min(round, MATCH_ROUNDS), reducedMotion);
       scoreOdometers.human.update(scores.human, reducedMotion);
       scoreOdometers.computer.update(scores.computer, reducedMotion);
+      for (const side of ['human', 'computer']) {
+        const active = phase === 'turn' && player === side;
+        countdownBorders[side].update(active, remaining, reducedMotion);
+        get(`${side}-time`).textContent = active ? `${side === 'human' ? 'Your' : 'Computer'} turn: ${Math.ceil(remaining)} seconds remaining` : '';
+      }
       for (const side of ['human', 'computer']) {
         const value = Math.min(FIRE_COLOUR_THRESHOLD, fireProgress[side]);
         get(`${side}-fire-progress`).setAttribute('aria-valuenow', value);
         Array.from(get(`${side}-fire-pips`).children).forEach((pip, index) => pip.classList.toggle('filled', index < value));
       }
-      get('turn-label').textContent = phase === 'preparing' ? 'GET READY' : phase === 'intro' ? 'ARENA READY' : phase === 'settling' ? 'CUBES SETTLING' : phase === 'finished' ? 'MATCH COMPLETE' : player === 'human' ? 'YOUR TURN' : 'COMPUTER TURN';
-      get('timer').innerHTML = phase === 'turn' ? `${Math.ceil(remaining)}<span>s</span>` : '—';
       const settling = phase === 'settling';
       renderFeedback('', player, state, settling);
       updateBonus('fire-unlocked-bonus', settling && Boolean(reward));
@@ -387,6 +425,6 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
         button.style.width = button.style.height = `${size}px`;
       });
     },
-    dispose() { document.removeEventListener('wheel', scrollHand); root.remove(); },
+    dispose() { hudMotion.dispose(); turnCue.dispose(); countdownBorders.human.dispose(); countdownBorders.computer.dispose(); document.removeEventListener('wheel', scrollHand); root.remove(); },
   };
 }

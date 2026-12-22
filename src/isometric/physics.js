@@ -1,5 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Color, SRGBColorSpace } from 'three';
+import { clampLaunchVelocity, predictTrajectory, PROJECTILE_DAMPING, PROJECTILE_GRAVITY, PROJECTILE_STEP } from './trajectory.js';
 
 export const CUBE_SIZE = 1;
 export const CUBE_COUNT = 36;
@@ -8,9 +9,9 @@ export const PLATFORM_SIZE = 7.6;
 // Extend the column well below the visible scene, including tall mobile views.
 export const CLIFF_DEPTH = PLATFORM_SIZE * 8;
 export const PLATFORM_RADIUS = .32;
-const STEP = 1 / 60;
+const STEP = PROJECTILE_STEP;
 const SIMULATION_SPEED = 1.2;
-const GRAVITY = 15;
+const GRAVITY = PROJECTILE_GRAVITY;
 const COLOUR_DURATION = .85;
 const NEUTRAL_COLOUR = new Color('#46535b');
 let initialization;
@@ -92,6 +93,8 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
     .setTranslation(0, -CLIFF_DEPTH / 2, 0).setFriction(.9).setRestitution(.05));
   const bodies = [];
   const halfCore = CUBE_SIZE / 2 - CUBE_RADIUS;
+  const previewShape = new RAPIER.RoundCuboid(halfCore, halfCore, halfCore, CUBE_RADIUS);
+  const previewRotation = { x: 0, y: 0, z: 0, w: 1 };
   let initialLaunched = 0;
   const queued = [];
   let colourGeneration = 0;
@@ -176,7 +179,7 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
 
   function launchThrow(request) {
     const { origin, impulse, colour, rotation, number, fire, player, shotId, generation } = request;
-    createBody(origin, impulse, .2, colour, generation, rotation, number, fire, player, shotId);
+    createBody(origin, impulse, PROJECTILE_DAMPING, colour, generation, rotation, number, fire, player, shotId);
   }
 
   function recordShotContact(body, otherHandle, other) {
@@ -297,9 +300,7 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
   function shotRequest(impulse, origin, rotation = { x: 0, y: 0, z: 0, w: 1 }) {
     if (disposed || !impulse || !origin) return null;
     if (![impulse.x, impulse.y, impulse.z, origin.x, origin.y, origin.z].every(Number.isFinite)) return null;
-    const speed = Math.hypot(impulse.x, impulse.y, impulse.z);
-    const scale = Math.min(1, 18 / Math.max(speed, .001));
-    return { impulse: { x: impulse.x * scale, y: impulse.y * scale, z: impulse.z * scale },
+    return { impulse: clampLaunchVelocity(impulse),
       origin: { ...origin }, rotation: { ...rotation } };
   }
 
@@ -323,6 +324,18 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
 
   return {
     bodies,
+    previewShot(impulse, origin) {
+      const request = shotRequest(impulse, origin);
+      if (!request) return { points: [], hit: false, surface: null };
+      let surface = null;
+      const points = predictTrajectory(request.origin, request.impulse, (position, delta) => {
+        const hit = world.castShape(position, previewRotation, delta, previewShape, 0, 1, false);
+        if (hit) surface = { point: { x: hit.witness1.x, y: hit.witness1.y, z: hit.witness1.z },
+          normal: { x: hit.normal1.x, y: hit.normal1.y, z: hit.normal1.z } };
+        return hit ? hit.time_of_impact : null;
+      });
+      return { points, hit: Boolean(surface), surface };
+    },
     get readyColour() { return readyColour; },
     get readyNumber() { return readyNumber; },
     get readyFire() { return readyFire; },

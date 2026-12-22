@@ -3,10 +3,11 @@ import { attribute, bumpMap, float, mix, normalView, normalWorld, positionWorld,
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { contactShadows, studioEnvironment } from './studio-lighting.js';
 import { createFallingCubes, createVictoryPhysics, isArenaCube, CUBE_SIZE, CUBE_RADIUS, PLATFORM_SIZE, PLATFORM_RADIUS, CLIFF_DEPTH } from './physics.js';
-import { AIM_REACH_MULTIPLIER, CAMERA_TARGET_Y, aimedThrow, arenaSwipeTarget, ballisticVelocity, cameraDistance, classifyLauncherGesture, computerViewForTarget, countdownShake, launcherMarginForViewport, playerLauncherMarginForViewport, launcherPosition, opponentLauncherPosition, opponentThrowVelocity, recordDragMotion, rotateAroundY } from './throw-gesture.js';
+import { CAMERA_TARGET_Y, aimedThrow, arenaSwipeTarget, ballisticVelocity, cameraDistance, classifyLauncherGesture, computerViewForTarget, countdownShake, launcherMarginForViewport, playerLauncherMarginForViewport, launcherPosition, opponentLauncherPosition, opponentThrowVelocity, recordDragMotion, releasedAim, rotateAroundY } from './throw-gesture.js';
 import { createGameUI } from './game-ui.js';
 import { createTakeoverEffects } from './takeover-effects.js';
 import { createFireSpreadEffects } from './fire-spread-effects.js';
+import { impactMarker } from './impact-marker.js';
 import { createFallCueTracker } from './fall-cues.js';
 import { createMatch, draggedHandPosition, handSpacingForViewport, MATCH_ROUNDS, movingHandOffset, nearestHandIndex, TURN_SECONDS } from './match.js';
 import { createVictoryFireworks, createVictorySpread, victoryColumn, victoryCube, VICTORY_DURATION, VICTORY_LAUNCH_AT } from './victory.js';
@@ -596,10 +597,9 @@ function animate(timestamp) {
     const reach = windup * windup * .9;
     const distance = Math.max(.001, Math.hypot(base.x, base.z));
     launcher.position.set(base.x - base.x / distance * reach, base.y, base.z - base.z / distance * reach);
-    if (computerAim) {
-      const start = screenPosition(launcher.position);
-      const end = screenPosition(computerAim);
-      ui.showAim(start.x, start.y, end.x, end.y, 'var(--computer-colour)');
+    if (computerAim && timestamp - lastComputerPreview >= 80) {
+      showTrajectory(launcher.position, opponentThrowVelocity(launcher.position, computerAim), 'var(--computer-colour)');
+      lastComputerPreview = timestamp;
     }
     needsRender = true;
   }
@@ -657,6 +657,11 @@ function animate(timestamp) {
 }
 
 let gesture;
+let aimRestTimer;
+let aimFrame;
+let pendingAim;
+let lastComputerPreview = -Infinity;
+const trajectoryProjection = new THREE.Vector3();
 function launcherUnitsPerPixel() {
   return 2 * viewTop / Math.max(1, canvas.clientHeight);
 }
@@ -670,6 +675,38 @@ function screenPosition(position) {
   const projected = new THREE.Vector3(position.x, position.y, position.z).project(camera);
   return { x: bounds.left + (projected.x + 1) * bounds.width / 2,
     y: bounds.top + (1 - projected.y) * bounds.height / 2 };
+}
+
+function showTrajectory(origin, velocity, colour) {
+  const bounds = canvas.getBoundingClientRect();
+  const project = point => {
+    trajectoryProjection.set(point.x, point.y, point.z).project(camera);
+    return { x: bounds.left + (trajectoryProjection.x + 1) * bounds.width / 2,
+      y: bounds.top + (1 - trajectoryProjection.y) * bounds.height / 2 };
+  };
+  const prediction = simulation.previewShot(velocity, origin);
+  const points = prediction.points.map(project);
+  const marker = prediction.hit ? impactMarker(prediction.surface, prediction.points.at(-1), project) : null;
+  const launcherRadius = CUBE_SIZE * Math.sqrt(3) / (2 * launcherUnitsPerPixel()) + 8;
+  ui.showAim(points, marker, colour, launcherRadius);
+}
+
+function scheduleHumanAim(end) {
+  pendingAim = end;
+  if (aimFrame !== undefined) return;
+  aimFrame = requestAnimationFrame(() => {
+    aimFrame = undefined;
+    if (!gesture || gesture.mode !== 'throw' || !pendingAim) return;
+    const origin = launcherPosition(viewTop, cameraTargetY, playerLaunchMargin, orbitAngle);
+    const velocity = aimedThrow(gesture, pendingAim, origin, canvas.clientHeight, launcherUnitsPerPixel(), orbitAngle);
+    if (velocity) {
+      showTrajectory(origin, velocity);
+      // Release exactly the velocity the player saw, even if their finger
+      // slows down between the last displayed frame and pointer-up.
+      gesture.preview = { origin, velocity };
+    }
+    else ui.hideAim();
+  });
 }
 
 function overLauncher(event) {
@@ -692,10 +729,6 @@ function beginDrag(event) {
     return;
   }
   gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp };
-  const bounds = canvas.getBoundingClientRect();
-  const projected = launcher.position.clone().project(camera);
-  gesture.anchorX = bounds.left + (projected.x + 1) * bounds.width / 2;
-  gesture.anchorY = bounds.top + (1 - projected.y) * bounds.height / 2;
   canvas.style.cursor = 'grabbing';
   try { canvas.setPointerCapture(event.pointerId); } catch { /* Capture may be unavailable. */ }
 }
@@ -723,7 +756,10 @@ function moveDrag(event) {
       moveHandSwipe(dx, handSpacing());
       ui.hideAim();
     } else if (gesture.mode === 'throw') {
-      ui.showAim(gesture.anchorX, gesture.anchorY, gesture.anchorX + dx * AIM_REACH_MULTIPLIER, gesture.anchorY + dy * AIM_REACH_MULTIPLIER);
+      const end = { x: event.clientX, y: event.clientY, time: event.timeStamp };
+      scheduleHumanAim(end);
+      clearTimeout(aimRestTimer);
+      aimRestTimer = setTimeout(() => scheduleHumanAim({ ...end, time: end.time + 100 }), 100);
     }
   } else if (event.pointerType === 'mouse' && match?.state.phase === 'turn' && match.state.player === 'human') {
     canvas.style.cursor = overLauncher(event) ? 'grab' : 'default';
@@ -750,11 +786,12 @@ function endDrag(event) {
     cancelDrag();
     return;
   }
-  const origin = launcherPosition(viewTop, cameraTargetY, playerLaunchMargin, orbitAngle);
-  const impulse = event.button === 0 && event.isPrimary !== false && aimedThrow(gesture, end, origin, canvas.clientHeight, launcherUnitsPerPixel(), orbitAngle);
+  const launchOrigin = launcherPosition(viewTop, cameraTargetY, playerLaunchMargin, orbitAngle);
+  const release = event.button === 0 && event.isPrimary !== false &&
+    releasedAim(gesture, end, launchOrigin, canvas.clientHeight, launcherUnitsPerPixel(), orbitAngle);
   const wasActive = simulation.active;
-  if (impulse && match?.state.phase === 'turn' && match.state.player === 'human') {
-    if (launchCurrentShot(impulse, origin)) match.submit();
+  if (release && match?.state.phase === 'turn' && match.state.player === 'human') {
+    if (launchCurrentShot(release.velocity, release.origin)) match.submit();
   }
   cancelDrag();
   if (!wasActive && simulation.active && renderer && !document.hidden) {
@@ -784,6 +821,8 @@ function automaticThrow(player) {
   if (player === 'computer') {
     origin = { x: launcher.position.x, y: launcher.position.y, z: launcher.position.z };
     impulse = opponentThrowVelocity(origin, target);
+  } else if (gesture?.preview) {
+    ({ origin, velocity: impulse } = gesture.preview);
   } else {
     origin = launcherPosition(viewTop, cameraTargetY, playerLaunchMargin, orbitAngle);
     impulse = ballisticVelocity(origin, target, 1.4);
@@ -902,6 +941,9 @@ function cancelDrag(event) {
   }
   if (!gesture || (event?.type === 'pointercancel' && event.pointerId !== gesture.id)) return;
   if (gesture.mode === 'select') endHandSwipe();
+  clearTimeout(aimRestTimer);
+  if (aimFrame !== undefined) cancelAnimationFrame(aimFrame);
+  aimFrame = pendingAim = undefined;
   gesture = undefined;
   ui?.hideAim();
   launcher.position.copy(launcherPosition(viewTop, cameraTargetY, playerLaunchMargin, orbitAngle));
@@ -1035,6 +1077,7 @@ function recover(active, error) {
 function dispose() {
   if (disposed) return;
   disposed = true;
+  cancelDrag();
   renderer?.setAnimationLoop(null);
   victory?.fireworks.dispose();
   victory?.motion?.dispose();
