@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chooseComputerShot, createRandomHands, createMatch, matchResult, MATCH_INTRO_MS, MATCH_ROUNDS, STARTING_TOTAL_THRESHOLD, TURN_SECONDS, TURN_SETTLE_MS } from '../src/isometric/match.js';
+import { chooseComputerShot, createRandomHands, createMatch, matchResult, MATCH_INTRO_MS, MATCH_ROUNDS, MAX_HAND_TOTAL_DIFFERENCE, TURN_SECONDS, TURN_SETTLE_MS } from '../src/isometric/match.js';
 import { isNearWhiteColour, isValidColourRGB, usesDarkInk, VALID_COLOUR_COUNT } from '../src/isometric/game-ui.js';
 import { Color } from 'three';
 import { createVictorySpread, VICTORY_DURATION } from '../src/isometric/victory.js';
@@ -44,7 +44,7 @@ for (let seed = 0; seed < 200; seed++) {
   assert.equal(computer.length, MATCH_ROUNDS);
   assert.ok([...human, ...computer].every(cube => Number.isInteger(cube.number) && cube.number >= 1 && cube.number <= 6 && !cube.fire));
   const total = hand => hand.reduce((sum, cube) => sum + cube.number, 0);
-  assert.ok(Math.abs(total(human) - total(computer)) <= STARTING_TOTAL_THRESHOLD, 'Every deal respects the four-point limit');
+  assert.ok(Math.abs(total(human) - total(computer)) <= MAX_HAND_TOTAL_DIFFERENCE, 'Every deal respects the four-point limit');
   if (sortedNumbers(human).join(',') !== sortedNumbers(computer).join(',')) differentHands++;
   if (new Set(handNumbers(human)).size < MATCH_ROUNDS) duplicateHands++;
 }
@@ -69,10 +69,14 @@ const randomForHands = (human, computer) => {
   return () => index < numbers.length ? (numbers[index++] - .5) / 6 : .5;
 };
 const cases = [
-  { human: [1,1,1,1,1,5], computer: [1,1,1,1,1,1], coin: .9, first: 'computer', byValue: true },
-  { human: [1,1,1,1,1,1], computer: [1,1,1,1,1,5], coin: 0, first: 'human', byValue: true },
-  { human: [1,1,1,1,1,4], computer: [1,1,1,1,1,1], coin: .9, first: 'computer', byValue: false },
-  { human: [1,1,1,1,1,1], computer: [1,1,1,1,1,4], coin: 0, first: 'human', byValue: false },
+  { human: [1,1,1,1,1,5], computer: [1,1,1,1,1,1], coin: .9, first: 'human', byValue: true },
+  { human: [1,1,1,1,1,1], computer: [1,1,1,1,1,5], coin: 0, first: 'computer', byValue: true },
+  { human: [1,1,1,1,1,4], computer: [1,1,1,1,1,1], coin: .9, first: 'human', byValue: true },
+  { human: [1,1,1,1,1,1], computer: [1,1,1,1,1,4], coin: 0, first: 'computer', byValue: true },
+  { human: [1,1,1,1,1,3], computer: [1,1,1,1,1,1], coin: .9, first: 'human', byValue: true },
+  { human: [1,1,1,1,1,1], computer: [1,1,1,1,1,3], coin: 0, first: 'computer', byValue: true },
+  { human: [1,1,1,1,1,2], computer: [1,1,1,1,1,1], coin: .9, first: 'computer', byValue: false },
+  { human: [1,1,1,1,1,1], computer: [1,1,1,1,1,2], coin: 0, first: 'human', byValue: false },
   { human: [1,2,3,4,5,6], computer: [2,2,3,3,5,6], coin: .9, first: 'computer', byValue: false },
 ];
 for (const {human,computer,coin,first,byValue} of cases) {
@@ -81,7 +85,7 @@ for (const {human,computer,coin,first,byValue} of cases) {
   const match = createMatch({ simulation, humanColour: '#00aabb', computerColour: '#ff5522',
     random: randomForHands(human,computer), startingRandom: () => { draws++; return coin; },
     onChange() {}, onFinish() {}, onAutomaticThrow() {} });
-  assert.equal(match.state.player, first, 'The lower total starts at a difference of four; otherwise use the coin');
+  assert.equal(match.state.player, first, 'The higher total starts at a difference of two or more; otherwise use the coin');
   assert.deepEqual(handNumbers(match.state.humanHand), [...human, 1, 1], 'Initiative leaves the dealt hand intact');
   assert.equal(draws, byValue ? 0 : 1);
 }
@@ -198,4 +202,4 @@ assert.equal(chooseComputerShot([targets[0]], [{number:1,fire:false}, {number:5,
 const easyAim = chooseComputerShot([targets[2]], [{number:1,fire:false}], 0, () => .99).target;
 const hardAim = chooseComputerShot([targets[2]], [{number:1,fire:false}], 2, () => .99).target;
 assert.ok(Math.abs(hardAim.x - targets[2].translation().x) < Math.abs(easyAim.x - targets[2].translation().x), 'Winning-streak difficulty improves accuracy');
-console.log('Isometric match: random hands, four-point starting order, live ownership, strategic opponent, simultaneous finale and result passed.');
+console.log('Isometric match: balanced hands, two-point starting order, live ownership, strategic opponent, simultaneous finale and result passed.');

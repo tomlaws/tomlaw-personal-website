@@ -7,7 +7,8 @@ export const TURN_SETTLE_MS = 550;
 export const FIRE_REWARD_MS = 950;
 export const FIRE_NEUTRAL_THRESHOLD = 3;
 const BIG_HIT_THRESHOLD = 4;
-export const STARTING_TOTAL_THRESHOLD = 4;
+export const MAX_HAND_TOTAL_DIFFERENCE = 4;
+export const STARTING_TOTAL_THRESHOLD = 2;
 
 // The hand has fixed ends; moving beyond either end cannot wrap around.
 export function handOffset(index, selected, count) {
@@ -40,7 +41,7 @@ export function createRandomHands(random = Math.random) {
   for (let attempt = 0; attempt < 64; attempt++) {
     human = deal();
     const computer = deal();
-    if (Math.abs(total(human) - total(computer)) <= STARTING_TOTAL_THRESHOLD) return { human, computer };
+    if (Math.abs(total(human) - total(computer)) <= MAX_HAND_TOTAL_DIFFERENCE) return { human, computer };
   }
   // Bound retries even for a pathological random source, while preserving a
   // valid independently mutable hand for each player.
@@ -141,7 +142,7 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
   const total = hand => hand.reduce((sum, cube) => sum + cube.number, 0);
   const difference = total(decks.human) - total(decks.computer);
   const byValue = Math.abs(difference) >= STARTING_TOTAL_THRESHOLD;
-  const firstPlayer = (byValue ? difference < 0 : startingRandom() < .5) ? 'human' : 'computer';
+  const firstPlayer = (byValue ? difference > 0 : startingRandom() < .5) ? 'human' : 'computer';
   const state = { phase: 'preparing', player: firstPlayer, round: 1, remaining: TURN_SECONDS,
     scores: { human: 0, computer: 0 }, deadline: 0, computerAt: 0,
     humanHand: decks.human, selectedIndex: 2, ...emptyFeedback(),
