@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import { createFallCueTracker } from '../src/isometric/fall-cues.js';
+
+const tracker = createFallCueTracker();
+const position = { x: 0, y: 1, z: 0 }, velocity = { x: 0, y: 0, z: 0 };
+const cube = { userData: { player: 'human', landed: true }, translation: () => position, linvel: () => velocity };
+const events = [];
+const update = bodies => tracker.update(bodies, (body, owner) => events.push({ body, owner }));
+update([cube]);
+position.x = 4.2; position.y = -.2; velocity.y = -1;
+update([cube]);
+assert.equal(events.length, 0, 'A cube that may recover from the edge does not trigger a cue');
+position.y = -1.1;
+update([cube]); update([cube]);
+assert.deepEqual(events, [{ body: cube, owner: 'human' }], 'A confirmed fall produces one cue in its owner colour');
+update([]);
+cube.userData.player = null; position.x = 0; position.y = 1;
+update([cube]); position.y = -2; update([cube]);
+assert.equal(events.length, 1, 'Neutral cubes do not trigger cues');
+cube.userData.player = 'computer'; cube.userData.landed = false; position.y = 1;
+update([cube]); position.y = -2; update([cube]);
+assert.equal(events.length, 1, 'A missed throw that never landed does not trigger a fall-off cue');
+cube.userData.landed = true; position.y = 1; update([cube]);
+position.y = -2; update([cube]);
+assert.equal(events[1].owner, 'computer', 'Computer cubes also trigger cues');
+tracker.clear(); update([cube]);
+assert.equal(events.length, 2, 'Clearing the tracker prevents stale match cues');
+console.log('Fall cues: confirmed coloured falls, both players, no duplicates, neutral cubes or missed throws passed.');

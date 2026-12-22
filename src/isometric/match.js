@@ -5,7 +5,7 @@ export const MATCH_ROUNDS = 8;
 export const MATCH_INTRO_MS = 1200;
 export const TURN_SETTLE_MS = 550;
 export const FIRE_REWARD_MS = 950;
-export const FIRE_NEUTRAL_THRESHOLD = 3;
+export const FIRE_COLOUR_THRESHOLD = 7;
 const BIG_HIT_THRESHOLD = 4;
 export const MAX_HAND_TOTAL_DIFFERENCE = 4;
 
@@ -88,7 +88,7 @@ export function upgradeFireCube(hand, now, random = Math.random) {
 
 // Score plausible impact points once per computer turn. Normal cubes prefer
 // direct contacts, while fire cubes can capture through the actual contact graph.
-export function chooseComputerShot(bodies, hand, difficulty = 0, random = Math.random) {
+export function chooseComputerShot(bodies, hand, difficulty = 0, random = Math.random, fireProgress = 0) {
   const arena = bodies.filter(isArenaCube);
   const positions = new Map(arena.map(body => [body, body.translation()]));
   const half = PLATFORM_SIZE / 2;
@@ -114,12 +114,11 @@ export function chooseComputerShot(bodies, hand, difficulty = 0, random = Math.r
       }
     }
     const chained = frontier.filter(other => other.userData.player !== 'computer').length;
-    const directNeutral = nearby.filter(other => other.userData.player === null).length;
     const edgeRisk = Math.max(0, Math.max(Math.abs(position.x), Math.abs(position.z)) - (half - 1.15));
     hand.forEach((cube, index) => {
       const captures = Math.min(cube.number, cube.fire ? chained : direct);
-      const enoughNeutral = Math.min(cube.number, directNeutral) >= FIRE_NEUTRAL_THRESHOLD;
-      const fireReward = (edgeTargets > 0 || (!cube.fire && enoughNeutral)) && hand.some(other => other !== cube && !other.fire && other.number > 1) ? .9 : 0;
+      const enoughCaptures = fireProgress + captures >= FIRE_COLOUR_THRESHOLD;
+      const fireReward = enoughCaptures && hand.some(other => other !== cube && !other.fire && other.number > 1) ? .9 : 0;
       const score = captures + fireReward - .18 * (cube.number - captures) - .35 * Number(cube.fire)
         - .7 * edgeRisk + .3 * edgeTargets;
       choices.push({ index, position, score });
@@ -147,7 +146,7 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
   const byValue = difference !== 0;
   const firstPlayer = (byValue ? difference > 0 : startingRandom() < .5) ? 'human' : 'computer';
   const state = { phase: 'preparing', player: firstPlayer, round: 1, remaining: TURN_SECONDS,
-    scores: { human: 0, computer: 0 }, deadline: 0, computerAt: 0,
+    scores: { human: 0, computer: 0 }, fireProgress: { human: 0, computer: 0 }, deadline: 0, computerAt: 0,
     humanHand: decks.human, selectedIndex: 2, ...emptyFeedback(),
     computerTarget: null, winner: null };
   let readyIndex = 0;
@@ -166,7 +165,7 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
     simulation.setReadyColour(colours[state.player], state.player);
     if (state.player === 'human') readyIndex = Math.min(state.selectedIndex, decks.human.length - 1);
     else {
-      const plan = chooseComputerShot(simulation.bodies, decks.computer, difficulty, random);
+      const plan = chooseComputerShot(simulation.bodies, decks.computer, difficulty, random, state.fireProgress.computer);
       readyIndex = plan.index;
       state.computerTarget = plan.target;
     }
@@ -192,20 +191,27 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
     const { feedback, player, id, number } = shot;
     for (const event of conversions) {
       if (event.shotId !== id || event.player !== player) continue;
+      if ((event.previousPlayer !== null && event.previousPlayer !== (player === 'human' ? 'computer' : 'human')) ||
+          !event.body || shot.captured.has(event.body)) continue;
+      shot.captured.add(event.body);
       feedback.count++;
+      state.fireProgress[player]++;
+      while (state.fireProgress[player] >= FIRE_COLOUR_THRESHOLD) {
+        const reward = upgradeFireCube(decks[player], now, random);
+        if (!reward) break;
+        state.fireProgress[player] -= FIRE_COLOUR_THRESHOLD;
+        feedback.reward = reward;
+      }
       if (event.previousPlayer === (player === 'human' ? 'computer' : 'human')) {
         feedback.takeovers++;
         onTakeover(event, now);
-      } else if (event.previousPlayer === null && event.body) {
-        shot.neutralCaptured.add(event.body);
-        if (!shot.fire && shot.neutralCaptured.size === FIRE_NEUTRAL_THRESHOLD && !feedback.reward) feedback.reward = upgradeFireCube(decks[player], now, random);
       }
     }
     if (!feedback.fullSpread && feedback.count >= number) feedback.fullSpread = true;
     if (!feedback.bigHit && feedback.count >= BIG_HIT_THRESHOLD) feedback.bigHit = true;
     feedback.shotContacted = simulation.shotStatus(id).contacted;
   }
-  function updateKnockouts(now, settled) {
+  function updateKnockouts(settled) {
     if (!watchedCubes.size) return;
     const present = new Set(simulation.bodies);
     for (const [body, owner] of watchedCubes) {
@@ -218,7 +224,6 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
       const shot = activeShots.find(candidate => candidate.player !== owner);
       if (!shot || body.userData.player !== owner || body.userData.pendingWave?.player === shot.player) continue;
       shot.feedback.knockouts++;
-      if (shot.feedback.knockouts === 1 && !shot.feedback.reward) shot.feedback.reward = upgradeFireCube(decks[shot.player], now, random);
     }
   }
   return {
@@ -239,7 +244,7 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
       settledSince = null;
       Object.assign(state, emptyFeedback());
       const [cube] = decks[state.player].splice(readyIndex, 1);
-      activeShots = [{ id: ids[0], number: cube.number, fire: cube.fire, player: state.player, feedback: state, neutralCaptured: new Set() }];
+      activeShots = [{ id: ids[0], number: cube.number, fire: cube.fire, player: state.player, feedback: state, captured: new Set() }];
       watchedCubes = new Map(simulation.bodies.filter(body =>
         (body.userData.player === 'human' || body.userData.player === 'computer') && isArenaCube(body) &&
         activeShots.some(shot => shot.player !== body.userData.player)).map(body => [body, body.userData.player]));
@@ -255,7 +260,7 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
       const settled = (state.phase === 'preparing' || state.phase === 'settling') && simulation.arenaSettled;
       if (state.phase === 'settling') {
         for (const shot of activeShots) updateShot(shot, conversions, now);
-        updateKnockouts(now, settled);
+        updateKnockouts(settled);
       }
       if (state.phase === 'preparing' && settled) {
         state.phase = 'intro';

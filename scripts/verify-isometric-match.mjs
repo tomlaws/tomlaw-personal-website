@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chooseComputerShot, createRandomHands, createMatch, matchResult, MATCH_INTRO_MS, MATCH_ROUNDS, MAX_HAND_TOTAL_DIFFERENCE, TURN_SECONDS, TURN_SETTLE_MS } from '../src/isometric/match.js';
+import { chooseComputerShot, createRandomHands, createMatch, matchResult, FIRE_REWARD_MS, MATCH_INTRO_MS, MATCH_ROUNDS, MAX_HAND_TOTAL_DIFFERENCE, TURN_SECONDS, TURN_SETTLE_MS } from '../src/isometric/match.js';
 import { isNearWhiteColour, isValidColourRGB, usesDarkInk, VALID_COLOUR_COUNT } from '../src/isometric/game-ui.js';
 import { Color } from 'three';
 import { createVictorySpread, VICTORY_DURATION } from '../src/isometric/victory.js';
@@ -146,16 +146,16 @@ for (const startingRandom of [() => 0, () => .5]) {
     game.tick(now);
     assert.equal(game.state.phase, 'settling');
     const shotId = simulation.shotIds[0];
-    events = [{player, shotId}, {player, previousPlayer: player === 'human' ? 'computer' : 'human', shotId: shotId - 1}];
+    events = [{player, previousPlayer: null, body: {}, shotId}, {player, previousPlayer: player === 'human' ? 'computer' : 'human', body: {}, shotId: shotId - 1}];
     game.tick(++now);
     assert.equal(game.state.count, 1, 'Only the current shot counts');
     assert.equal(game.state.takeovers, 0, 'Late events cannot count as takeovers');
-    assert.equal(game.state.reward, null, 'Captures alone cannot unlock a fire cube');
+    assert.ok(game.state.fireProgress[player] <= 8, 'Capture progress tracks completed captures');
     simulation.active = false;
     simulation.landed = true;
     game.tick(++now);
     assert.equal(game.state.shotLanded, true);
-    now += TURN_SETTLE_MS;
+    now += Math.max(TURN_SETTLE_MS, FIRE_REWARD_MS) + 1;
     game.tick(now);
     if (i < MATCH_ROUNDS * 2 - 1) assert.equal(game.state.phase, 'turn', 'The next player gets a turn before the match ends');
   }

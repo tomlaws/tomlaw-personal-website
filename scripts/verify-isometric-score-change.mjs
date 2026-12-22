@@ -24,7 +24,7 @@ function cube(player, landed = true) {
   return { position, userData: { player, landed }, translation: () => position, linvel: () => ({ x: 0, y: -1, z: 0 }) };
 }
 const existing = cube('human');
-const captures = [cube('computer'), cube('computer'), cube(null), cube(null), cube(null), cube(null)];
+const captures = [cube('computer'), cube('computer'), cube(null), cube(null), cube(null), cube(null), cube(null)];
 const victims = [cube('computer'), cube('computer')];
 const neutral = cube(null);
 const thrown = cube('human', false);
@@ -86,14 +86,15 @@ assert.equal(game.state.fullSpread, false, 'A big hit does not require full capa
 assert.equal(game.state.bigHit, true);
 assert.equal(game.state.scores.human, 5, 'A big hit adds no invisible points');
 assert.equal(game.state.reward, null, 'A big hit cannot unlock fire');
-convert(4, 2);
+convert(4, 3);
 tick(6);
-assert.equal(game.state.count, 6);
+assert.equal(game.state.count, 7);
 assert.equal(game.state.takeovers, 2, 'Neutral captures still count towards spread, but do not trigger takeovers');
 assert.equal(takeovers.length, 2, 'Each completed opposing capture triggers one effect');
 assert.equal(game.state.fullSpread, true);
 const reward = game.state.reward;
-assert.ok(reward, 'Colouring three neutral cubes unlocks fire');
+assert.ok(reward, 'Seven mixed captures unlock fire');
+assert.equal(game.state.fireProgress.human, 0, 'The completed seven are consumed for the reward');
 assert.equal(reward.number, 2, 'The seeded draw selects an eligible cube');
 assert.deepEqual(game.state.humanHand.map(cube => ({ ...cube, fire: false })), originalHand);
 victims[0].position.x = 20;
@@ -109,25 +110,26 @@ assert.equal(game.state.reward, reward, 'Knocking off a captured cube does not u
 victims[0].position.y = -2;
 tick(10);
 assert.equal(game.state.knockouts, 1, 'A rival cube falling directly earns knockout feedback');
-assert.equal(game.state.reward, reward, 'The knockout does not grant a second reward');
+const knockoutReward = game.state.reward;
+assert.equal(knockoutReward, reward, 'A knockout does not grant another reward');
 assert.equal(game.state.humanHand[reward.index].number, reward.number);
 assert.equal(game.state.humanHand[reward.index].fire, true);
 assert.equal(game.state.humanHand.filter(cube => cube.fire).length, 1);
 simulation.bodies.splice(simulation.bodies.indexOf(victims[1]), 1);
 tick(11);
 assert.equal(game.state.knockouts, 2, 'A removed rival cube is counted exactly once');
-assert.equal(game.state.reward, reward, 'Multiple knockouts in one shot grant one upgrade');
+assert.equal(game.state.reward, knockoutReward, 'Multiple knockouts do not grant an upgrade');
 assert.equal(game.state.humanHand.filter(cube => cube.fire).length, 1);
 simulation.arenaSettled = true;
 simulation.shotLanded = true;
 tick(12);
 assert.equal(simulation.active, true, 'Fallen cubes are still descending');
 assert.equal(game.state.shotLanded, true);
-assert.equal(game.state.count, 6);
-assert.deepEqual(game.state.scores, {human:6, computer:0});
+assert.equal(game.state.count, 7);
+assert.deepEqual(game.state.scores, {human:7, computer:0});
 tick(12 + TURN_SETTLE_MS);
 assert.equal(game.state.player, 'human', 'Reward animation has time to complete');
-tick(6 + FIRE_REWARD_MS);
+tick(10 + FIRE_REWARD_MS);
 assert.equal(game.state.player, 'computer');
 assert.equal(game.state.reward, null);
 assert.equal(game.state.count, 0);
@@ -137,7 +139,6 @@ assert.equal(game.state.humanHand[reward.index].fire, true, 'The fire upgrade su
 simulation.shotIds = [2];
 simulation.shotLanded = false;
 simulation.arenaSettled = false;
-const computerNumber = simulation.number;
 assert.equal(game.submit(), true);
 captures[2].position.y = -2;
 captures[3].userData.player = 'computer';
@@ -146,8 +147,9 @@ tick(1000);
 assert.equal(game.state.takeovers, 1, 'Computer takeovers use the same feedback');
 assert.equal(takeovers.at(-1).event.body, captures[3]);
 assert.equal(game.state.knockouts, 1, 'A later shot cannot take credit for cubes already falling');
-assert.equal(game.state.reward?.number, computerNumber === 2 ? 3 : 2, 'The computer also earns knockout rewards');
-assert.deepEqual(game.state.scores, {human:4, computer:1}, 'Takeover feedback adds no hidden points');
+assert.equal(game.state.reward, null, 'The computer does not earn a knockout reward');
+assert.equal(game.state.fireProgress.computer, 1, 'Only the completed takeover advances progress');
+assert.deepEqual(game.state.scores, {human:5, computer:1}, 'Takeover feedback adds no hidden points');
 captures[3].position.y = -2;
 tick(1001);
 assert.equal(game.state.knockouts, 1, 'The computer cannot earn a knockout for its newly captured cube');
@@ -172,7 +174,7 @@ assert.equal(pendingGame.state.reward, null, 'An in-progress capture cannot unlo
 for (const player of ['human', 'computer']) for (const knockoutFirst of [false, true]) {
   const opponent = player === 'human' ? 'computer' : 'human';
   const rivals = Array.from({ length: 4 }, () => cube(opponent));
-  const neutrals = Array.from({ length: 4 }, () => cube(null));
+  const neutrals = Array.from({ length: 6 }, () => cube(null));
   let conversions = [];
   const testSimulation = { arenaSettled: true, shotIds: [], bodies: [...rivals, ...neutrals], setReadyColour() {}, setReadyCube() {},
     shotStatus() { return { contacted: true, landed: false }; }, drainColourEvents() { return conversions.splice(0); } };
@@ -188,7 +190,8 @@ for (const player of ['human', 'computer']) for (const knockoutFirst of [false, 
   if (knockoutFirst) {
     rivals[3].position.y = -2;
     testGame.tick(MATCH_INTRO_MS + 1);
-    assert.ok(testGame.state.reward, 'A knockout independently unlocks fire');
+    assert.equal(testGame.state.reward, null, 'A knockout does not unlock fire');
+    assert.equal(testGame.state.fireProgress[player], 0, 'A knockout does not advance colouring progress');
   }
   const rewardBeforeCaptures = testGame.state.reward;
   for (const body of rivals.slice(0, 3)) {
@@ -197,34 +200,41 @@ for (const player of ['human', 'computer']) for (const knockoutFirst of [false, 
   }
   testGame.tick(MATCH_INTRO_MS + 2);
   assert.equal(testGame.state.takeovers, 3);
-  assert.equal(testGame.state.reward, rewardBeforeCaptures, 'Capturing three rivals does not unlock fire');
+  assert.equal(testGame.state.reward, rewardBeforeCaptures, 'Three captures do not yet unlock fire');
+  assert.equal(testGame.state.fireProgress[player], 3);
   for (const body of neutrals.slice(0, 2)) {
     body.userData.player = player;
     conversions.push({ player, previousPlayer: null, body, shotId: 17 });
   }
   testGame.tick(MATCH_INTRO_MS + 3);
-  assert.equal(testGame.state.reward, rewardBeforeCaptures, 'Two neutral captures do not unlock fire');
+  assert.equal(testGame.state.reward, rewardBeforeCaptures, 'Five captures do not yet unlock fire');
+  assert.equal(testGame.state.fireProgress[player], 5);
   conversions.push({ player, previousPlayer: null, body: neutrals[0], shotId: 17 });
   testGame.tick(MATCH_INTRO_MS + 3.5);
-  assert.equal(testGame.state.reward, rewardBeforeCaptures, 'The same neutral cube cannot count twice');
-  neutrals[2].userData.player = player;
-  conversions.push({ player, previousPlayer: null, body: neutrals[2], shotId: 17 });
+  assert.equal(testGame.state.fireProgress[player], 5, 'The same neutral cube cannot count twice in a shot');
+  for (const body of neutrals.slice(2, 4)) {
+    body.userData.player = player;
+    conversions.push({ player, previousPlayer: null, body, shotId: 17 });
+  }
   testGame.tick(MATCH_INTRO_MS + 4);
-  assert.ok(testGame.state.reward, 'Three distinct neutral captures unlock fire for either player');
-  const onlyReward = testGame.state.reward;
-  if (knockoutFirst) assert.equal(onlyReward, rewardBeforeCaptures, 'Neutral captures do not grant a second reward after a knockout');
-  neutrals[3].userData.player = player;
-  conversions.push({ player, previousPlayer: null, body: neutrals[3], shotId: 17 });
+  assert.equal(testGame.state.fireProgress[player], 0, 'Seven mixed captures unlock fire');
+  assert.notEqual(testGame.state.reward, rewardBeforeCaptures, 'Seven captures grant the reward');
+  const progressReward = testGame.state.reward;
+  for (const body of neutrals.slice(4, 6)) {
+    body.userData.player = player;
+    conversions.push({ player, previousPlayer: null, body, shotId: 17 });
+  }
   if (!knockoutFirst) rivals[3].position.y = -2;
   testGame.tick(MATCH_INTRO_MS + 5);
-  assert.equal(testGame.state.reward, onlyReward, 'More neutral captures or a subsequent knockout cannot grant another reward');
+  assert.equal(testGame.state.fireProgress[player], 2);
+  if (!knockoutFirst) assert.equal(testGame.state.reward, progressReward, 'A later knockout does not grant a reward');
   if (player === 'human') assert.equal(testGame.state.humanHand.filter(item => item.fire).length, 1);
 }
 
 for (const player of ['human', 'computer']) {
   const opponent = player === 'human' ? 'computer' : 'human';
   const rivals = Array.from({ length: 5 }, () => cube(opponent));
-  const neutrals = Array.from({ length: 3 }, () => cube(null));
+  const neutrals = Array.from({ length: 4 }, () => cube(null));
   let conversions = [];
   const testSimulation = { arenaSettled: true, shotIds: [], bodies: [...rivals, ...neutrals], ready: null,
     setReadyColour() {}, setReadyCube(number, fire) { this.ready = { number, fire }; },
@@ -253,15 +263,17 @@ for (const player of ['human', 'computer']) {
     conversions.push({ player, previousPlayer: null, body, shotId: 42 });
   }
   testGame.tick(MATCH_INTRO_MS + 1.5);
-  assert.equal(testGame.state.reward, null, 'Three neutral captures with fire do not unlock another fire cube');
+  assert.ok(testGame.state.reward, 'Fire-cube captures also contribute to the seven-cube reward');
+  assert.equal(testGame.state.fireProgress[player], 0);
+  const progressReward = testGame.state.reward;
   rivals[3].position.y = -2;
   testGame.tick(MATCH_INTRO_MS + 2);
   assert.equal(testGame.state.knockouts, 1, 'Fire knockouts still count');
-  assert.ok(testGame.state.reward, 'A fire throw can unlock fire by knocking out a rival');
+  assert.equal(testGame.state.reward, progressReward, 'A fire knockout does not grant another upgrade');
   const reward = testGame.state.reward;
   rivals[4].position.y = -2;
   testGame.tick(MATCH_INTRO_MS + 3);
-  assert.equal(testGame.state.reward, reward, 'Multiple fire knockouts still grant at most one upgrade');
+  assert.equal(testGame.state.reward, reward, 'Multiple fire knockouts grant no upgrades');
 }
 
 const scene = new Scene();
@@ -296,4 +308,4 @@ assert.equal(effects.active, false, 'Reduced motion clears active particles');
 sparks.geometry.dispose();
 sparks.material.dispose();
 sparks.dispose();
-console.log('Isometric shot feedback: live ownership, big hit, full spread, knockout detection, one upgrade per shot, symmetric takeovers and bounded effects passed.');
+console.log('Isometric shot feedback: ownership, cumulative captures, knockout feedback, symmetric takeovers and bounded effects passed.');
