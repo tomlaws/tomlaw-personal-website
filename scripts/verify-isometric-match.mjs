@@ -75,8 +75,10 @@ const cases = [
   { human: [1,1,1,1,1,1], computer: [1,1,1,1,1,4], coin: 0, first: 'computer', byValue: true },
   { human: [1,1,1,1,1,3], computer: [1,1,1,1,1,1], coin: .9, first: 'human', byValue: true },
   { human: [1,1,1,1,1,1], computer: [1,1,1,1,1,3], coin: 0, first: 'computer', byValue: true },
-  { human: [1,1,1,1,1,2], computer: [1,1,1,1,1,1], coin: .9, first: 'computer', byValue: false },
-  { human: [1,1,1,1,1,1], computer: [1,1,1,1,1,2], coin: 0, first: 'human', byValue: false },
+  { human: [1,1,1,1,1,2], computer: [1,1,1,1,1,1], coin: .9, first: 'human', byValue: true },
+  { human: [1,1,1,1,1,1], computer: [1,1,1,1,1,2], coin: 0, first: 'computer', byValue: true },
+  { human: [1,1,1,1,1,1], computer: [1,1,1,1,1,1], coin: 0, first: 'human', byValue: false },
+  { human: [1,1,1,1,1,1], computer: [1,1,1,1,1,1], coin: .9, first: 'computer', byValue: false },
   { human: [1,2,3,4,5,6], computer: [2,2,3,3,5,6], coin: .9, first: 'computer', byValue: false },
 ];
 for (const {human,computer,coin,first,byValue} of cases) {
@@ -85,7 +87,7 @@ for (const {human,computer,coin,first,byValue} of cases) {
   const match = createMatch({ simulation, humanColour: '#00aabb', computerColour: '#ff5522',
     random: randomForHands(human,computer), startingRandom: () => { draws++; return coin; },
     onChange() {}, onFinish() {}, onAutomaticThrow() {} });
-  assert.equal(match.state.player, first, 'The higher total starts at a difference of two or more; otherwise use the coin');
+  assert.equal(match.state.player, first, 'The higher total starts whenever totals differ; ties use the coin');
   assert.deepEqual(handNumbers(match.state.humanHand), [...human, 1, 1], 'Initiative leaves the dealt hand intact');
   assert.equal(draws, byValue ? 0 : 1);
 }
@@ -180,4 +182,4 @@ assert.equal(chooseComputerShot([targets[0]], [{number:1,fire:false}, {number:5,
 const easyAim = chooseComputerShot([targets[2]], [{number:1,fire:false}], 0, () => .99).target;
 const hardAim = chooseComputerShot([targets[2]], [{number:1,fire:false}], 2, () => .99).target;
 assert.ok(Math.abs(hardAim.x - targets[2].translation().x) < Math.abs(easyAim.x - targets[2].translation().x), 'Winning-streak difficulty improves accuracy');
-console.log('Isometric match: balanced hands, two-point starting order, live ownership, strategic opponent, alternating final round and result passed.');
+console.log('Isometric match: balanced hands, lower total goes second, live ownership, strategic opponent, alternating final round and result passed.');

@@ -8,7 +8,6 @@ export const FIRE_REWARD_MS = 950;
 export const FIRE_NEUTRAL_THRESHOLD = 3;
 const BIG_HIT_THRESHOLD = 4;
 export const MAX_HAND_TOTAL_DIFFERENCE = 4;
-export const STARTING_TOTAL_THRESHOLD = 2;
 
 // The hand has fixed ends; moving beyond either end cannot wrap around.
 export function handOffset(index, selected, count) {
@@ -72,13 +71,17 @@ function emptyFeedback() {
   return { count: 0, takeovers: 0, knockouts: 0, shotContacted: false, shotLanded: false, fullSpread: false, bigHit: false, reward: null };
 }
 
-function upgradeFireCube(hand, now) {
-  let index = -1;
-  for (let i = 0; i < hand.length; i++) {
-    const cube = hand[i];
-    if (!cube.fire && cube.number > 1 && (index < 0 || cube.number < hand[index].number)) index = i;
+export function upgradeFireCube(hand, now, random = Math.random) {
+  const eligible = hand.map((cube, index) => ({ cube, index }))
+    .filter(({ cube }) => !cube.fire && cube.number >= 2 && cube.number <= 6);
+  const total = eligible.reduce((sum, { cube }) => sum + 7 - cube.number, 0);
+  if (!total) return null;
+  let draw = random() * total;
+  let index = eligible[eligible.length - 1].index;
+  for (const candidate of eligible) {
+    draw -= 7 - candidate.cube.number;
+    if (draw < 0) { index = candidate.index; break; }
   }
-  if (index < 0) return null;
   hand[index].fire = true;
   return { index, number: hand[index].number, startedAt: now };
 }
@@ -141,7 +144,7 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
   const decks = dealHands(random);
   const total = hand => hand.reduce((sum, cube) => sum + cube.number, 0);
   const difference = total(decks.human) - total(decks.computer);
-  const byValue = Math.abs(difference) >= STARTING_TOTAL_THRESHOLD;
+  const byValue = difference !== 0;
   const firstPlayer = (byValue ? difference > 0 : startingRandom() < .5) ? 'human' : 'computer';
   const state = { phase: 'preparing', player: firstPlayer, round: 1, remaining: TURN_SECONDS,
     scores: { human: 0, computer: 0 }, deadline: 0, computerAt: 0,
@@ -195,7 +198,7 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
         onTakeover(event, now);
       } else if (event.previousPlayer === null && event.body) {
         shot.neutralCaptured.add(event.body);
-        if (!shot.fire && shot.neutralCaptured.size === FIRE_NEUTRAL_THRESHOLD && !feedback.reward) feedback.reward = upgradeFireCube(decks[player], now);
+        if (!shot.fire && shot.neutralCaptured.size === FIRE_NEUTRAL_THRESHOLD && !feedback.reward) feedback.reward = upgradeFireCube(decks[player], now, random);
       }
     }
     if (!feedback.fullSpread && feedback.count >= number) feedback.fullSpread = true;
@@ -215,7 +218,7 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
       const shot = activeShots.find(candidate => candidate.player !== owner);
       if (!shot || body.userData.player !== owner || body.userData.pendingWave?.player === shot.player) continue;
       shot.feedback.knockouts++;
-      if (shot.feedback.knockouts === 1 && !shot.feedback.reward) shot.feedback.reward = upgradeFireCube(decks[shot.player], now);
+      if (shot.feedback.knockouts === 1 && !shot.feedback.reward) shot.feedback.reward = upgradeFireCube(decks[shot.player], now, random);
     }
   }
   return {

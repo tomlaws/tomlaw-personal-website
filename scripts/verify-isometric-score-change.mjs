@@ -1,11 +1,24 @@
 import assert from 'node:assert/strict';
-import { createMatch, MATCH_INTRO_MS, TURN_SETTLE_MS, FIRE_REWARD_MS } from '../src/isometric/match.js';
+import { createMatch, upgradeFireCube, MATCH_INTRO_MS, TURN_SETTLE_MS, FIRE_REWARD_MS } from '../src/isometric/match.js';
 import { formatScoreChange } from '../src/isometric/game-ui.js';
 import { createTakeoverEffects } from '../src/isometric/takeover-effects.js';
 import { Color, Scene } from 'three/webgpu';
 
 assert.equal(formatScoreChange(0), '+0');
 assert.equal(formatScoreChange(3), '+3');
+const weightedCounts = new Map();
+for (let sample = 0; sample < 1500; sample++) {
+  const hand = [1, 2, 3, 4, 5, 6].map(number => ({ number, fire: false }));
+  const selected = upgradeFireCube(hand, 123, () => (sample + .5) / 1500);
+  weightedCounts.set(selected.number, (weightedCounts.get(selected.number) ?? 0) + 1);
+  assert.equal(hand[selected.index].fire, true);
+  assert.equal(hand.filter(item => item.fire).length, 1);
+}
+assert.deepEqual([...weightedCounts], [[2, 500], [3, 400], [4, 300], [5, 200], [6, 100]], 'Every eligible number is possible and smaller numbers have larger weights');
+const partialHand = [{ number: 1, fire: false }, { number: 2, fire: true }, { number: 4, fire: false }, { number: 6, fire: false }];
+assert.equal(upgradeFireCube(partialHand.map(cube => ({ ...cube })), 0, () => .74).number, 4, 'Chances are recalculated from remaining eligible cubes');
+assert.equal(upgradeFireCube(partialHand.map(cube => ({ ...cube })), 0, () => .75).number, 6, 'The larger eligible cube still has a chance');
+assert.equal(upgradeFireCube([{ number: 1, fire: false }, { number: 2, fire: true }], 0, () => { throw Error('No draw needed'); }), null);
 function cube(player, landed = true) {
   const position = { x: 0, y: .5, z: 0 };
   return { position, userData: { player, landed }, translation: () => position, linvel: () => ({ x: 0, y: -1, z: 0 }) };
@@ -81,7 +94,7 @@ assert.equal(takeovers.length, 2, 'Each completed opposing capture triggers one 
 assert.equal(game.state.fullSpread, true);
 const reward = game.state.reward;
 assert.ok(reward, 'Colouring three neutral cubes unlocks fire');
-assert.equal(reward.number, 2, 'The lowest eligible remaining cube receives fire');
+assert.equal(reward.number, 2, 'The seeded draw selects an eligible cube');
 assert.deepEqual(game.state.humanHand.map(cube => ({ ...cube, fire: false })), originalHand);
 victims[0].position.x = 20;
 tick(7);
