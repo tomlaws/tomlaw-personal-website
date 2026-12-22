@@ -27,7 +27,7 @@ function fixture(number = 2) {
   };
 }
 
-assert.equal(FIRE_COLOUR_THRESHOLD, 7);
+assert.equal(FIRE_COLOUR_THRESHOLD, 8);
 const a = fixture();
 a.shoot([null, 'computer', null]);
 assert.deepEqual(a.game.state.fireProgress, { human: 3, computer: 0 });
@@ -35,17 +35,17 @@ a.next();
 a.shoot([null, 'human']);
 assert.deepEqual(a.game.state.fireProgress, { human: 3, computer: 2 }, 'Each player retains separate progress');
 a.next();
-a.shoot(['computer', null, null, null, null]);
+a.shoot(['computer', null, null, null, null, null]);
 assert.deepEqual(a.game.state.fireProgress, { human: 1, computer: 2 }, 'Progress survives turns and carries excess');
 assert.equal(a.game.state.humanHand.filter(cube => cube.fire).length, 1);
 
 const b = fixture();
-b.shoot(Array(14).fill(null));
+b.shoot(Array(16).fill(null));
 assert.equal(b.game.state.fireProgress.human, 0);
-assert.equal(b.game.state.humanHand.filter(cube => cube.fire).length, 2, 'Each full seven earns a separate upgrade');
+assert.equal(b.game.state.humanHand.filter(cube => cube.fire).length, 2, 'Each full eight earns a separate upgrade');
 
 const c = fixture(1);
-c.shoot(Array(7).fill(null));
+c.shoot(Array(8).fill(null));
 assert.equal(c.game.state.reward, null, 'A number-one cube cannot become fire');
-assert.equal(c.game.state.fireProgress.human, 7, 'Progress is retained if no eligible cube remains');
+assert.equal(c.game.state.fireProgress.human, 8, 'Progress is retained if no eligible cube remains');
 console.log('Fire progress: both players, across turns, mixed captures, carryover, repeated thresholds and ineligible hands passed.');

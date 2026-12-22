@@ -5,7 +5,7 @@ export const MATCH_ROUNDS = 8;
 export const MATCH_INTRO_MS = 1200;
 export const TURN_SETTLE_MS = 550;
 export const FIRE_REWARD_MS = 950;
-export const FIRE_COLOUR_THRESHOLD = 7;
+export const FIRE_COLOUR_THRESHOLD = 8;
 const BIG_HIT_THRESHOLD = 4;
 export const MAX_HAND_TOTAL_DIFFERENCE = 4;
 
