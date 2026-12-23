@@ -1,8 +1,21 @@
 import assert from 'node:assert/strict';
 import { createMatch, upgradeFireCube, MATCH_INTRO_MS, TURN_SETTLE_MS } from '../src/isometric/match.js';
+import { COLUMN_COLOUR, dripOutline, territoryShare } from '../src/isometric/ink-rush.js';
 import { formatScoreChange } from '../src/isometric/game-ui.js';
 import { createTakeoverEffects } from '../src/isometric/takeover-effects.js';
 import { Color, Scene } from 'three/webgpu';
+
+assert.equal(dripOutline('#3924a3'), '#eeecff', 'Dark violet gets a soft white edge');
+assert.equal(dripOutline('#d1ea53'), '#17152c', 'Yellow-green keeps the dark edge');
+assert.equal(dripOutline('#757575'), '#eeecff');
+assert.equal(dripOutline('#767676'), '#17152c');
+assert.equal(dripOutline(COLUMN_COLOUR), '#eeecff', 'Ties use the indigo column contrast');
+
+assert.equal(territoryShare({ human: 0, computer: 0 }), .5, 'An unclaimed arena starts evenly split');
+assert.equal(territoryShare({ human: 8, computer: 8 }), .5);
+assert.equal(territoryShare({ human: 10, computer: 6 }), .625);
+assert.equal(territoryShare({ human: 0, computer: 3 }), 0);
+assert.equal(territoryShare({ human: 5, computer: 0 }), 1);
 
 assert.equal(formatScoreChange(0), '', 'Contact without a conversion leaves the gain indicator empty');
 assert.equal(formatScoreChange(1), '+1');

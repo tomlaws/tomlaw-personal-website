@@ -75,12 +75,12 @@ export function contactShadows(count, size, platformSize) {
         const height = Math.max(0, position.y - size / 2);
         const fade = (1 - THREE.MathUtils.smoothstep(height, 0, 1.2))
           * THREE.MathUtils.smoothstep(position.y, .05, .4);
-        const width = size * (1.6 + .4 * Math.min(height, 1.2));
+        const width = size * (1.9 + .4 * Math.min(height, 1.2));
         transform.position.set(position.x, .004, position.z);
         transform.scale.set(width, width, 1);
         transform.updateMatrix();
         mesh.setMatrixAt(index, transform.matrix);
-        opacity.setX(index, .30 * fade);
+        opacity.setX(index, .48 * fade);
       });
       mesh.instanceMatrix.needsUpdate = true;
       opacity.needsUpdate = true;

@@ -1,5 +1,5 @@
 import { CanvasTexture, MeshPhysicalNodeMaterial } from 'three/webgpu';
-import { attribute, bumpMap, float, mix, normalWorld, positionGeometry, positionWorld, smoothstep, texture, uv, vec2, vec3 } from 'three/tsl';
+import { attribute, bumpMap, float, mix, normalViewGeometry, normalWorld, positionGeometry, positionWorld, smoothstep, texture, uniform, uv, vec2, vec3 } from 'three/tsl';
 
 export function createGrainTexture() {
   const tile = document.createElement('canvas');
@@ -43,7 +43,7 @@ function inkSurface(grain) {
   };
 }
 
-export function createCubeMaterial(atlas, grainTexture, { preview, fireLight = vec3(0) } = {}) {
+export function createCubeMaterial(atlas, grainTexture, { preview, fireLight = vec3(0), arenaColour } = {}) {
   const number = preview?.number ?? attribute('cubeNumber', 'float');
   const mark = texture(atlas, vec2(uv().x.add(number).div(8), uv().y));
   const detail = texture(grainTexture, uv());
@@ -57,13 +57,28 @@ export function createCubeMaterial(atlas, grainTexture, { preview, fireLight = v
   const pigment = colour.mul(grain.mul(.13).add(.96)).mul(contact).mul(normalWorld.y.mul(.105).add(.92))
     .mul(float(1).sub(edge.mul(.075)));
   const numeral = float(1).sub(mark.r).mul(1.88).clamp();
-  const dark = float(1).sub(smoothstep(.065, .18, colour.dot(vec3(.213, .715, .072))));
+  const lightness = colour.dot(vec3(.213, .715, .072));
+  const dark = float(1).sub(smoothstep(.065, .18, lightness));
   const engraving = mix(pigment.mul(.31), vec3(.86, .9, .94), dark);
   // The active fire cube keeps its original matte finish under the translucent shell.
   material.colorNode = mix(mix(pigment, engraving, numeral), mark.rgb.mul(colour), heat);
   material.normalNode = bumpMap(mark, float(.035));
   material.roughnessNode = mix(preview ? float(.61) : float(.61).sub(wetEdge.mul(.34)), .93, heat);
   material.specularIntensityNode = mix(.32, .08, heat);
-  if (!preview) material.emissiveNode = fireLight.add(attribute('takeoverGlow', 'vec3').mul(mark.rgb));
+  if (preview) {
+    // A little edge light keeps the darkest selectable colours visible against the column.
+    const lift = smoothstep(.01, .095, lightness).oneMinus();
+    material.emissiveNode = vec3(.12, .13, .16).mul(edge.add(.19)).mul(lift);
+  } else {
+    material.emissiveNode = fireLight.add(attribute('takeoverGlow', 'vec3').mul(mark.rgb));
+    if (arenaColour) {
+      // Shade the silhouette only when the cube blends into the surrounding ink.
+      const match = smoothstep(.015, .22, colour.sub(uniform(arenaColour)).length()).oneMinus();
+      const rim = edge.mul(smoothstep(.12, .74, normalViewGeometry.z.abs()).oneMinus())
+        .mul(match).mul(heat.oneMinus());
+      material.colorNode = material.colorNode.mul(rim.mul(dark.oneMinus()).mul(.75).oneMinus());
+      material.emissiveNode = material.emissiveNode.add(vec3(.13, .14, .19).mul(rim).mul(dark));
+    }
+  }
   return material;
 }

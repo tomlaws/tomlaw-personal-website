@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
-import { float, fwidth, materialColor, max, mix, normalWorld, positionGeometry, positionWorld, smoothstep, uniform, vec3 } from 'three/tsl';
+import { uniform } from 'three/tsl';
+import { COLUMN_COLOUR, createInkColumn, createInkRush } from './ink-rush.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { contactShadows, studioEnvironment } from './studio-lighting.js';
 import { createFallingCubes, createVictoryPhysics, isArenaCube, CUBE_SIZE, CUBE_RADIUS, PLATFORM_SIZE, PLATFORM_RADIUS, CLIFF_DEPTH } from './physics.js';
@@ -22,7 +23,7 @@ import './style.css';
 const cubeFontReady = new FontFace('Cube Fredoka', `url(${fredokaUrl})`, { weight: '700' }).load()
   .then(font => { document.fonts.add(font); return true; })
   .catch(() => false);
-const NEUTRAL_COLUMN_COLOUR = '#4b4c50';
+const inkRush = createInkRush();
 let canvas = document.getElementById('isometric');
 const simulation = await createFallingCubes(Math.random, { fireChance: 0 });
 let match;
@@ -30,7 +31,6 @@ let ui;
 let lastMatchView = '';
 let lastMatchUi = '';
 let lastReadyCube = '';
-let lastLeader = null;
 let playerColours = {};
 let computerAim;
 let activeLaunch;
@@ -74,14 +74,14 @@ function createNumberAtlas() {
 
 function createScene() {
   const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog('#1e1e1e', 36, 90);
+  scene.fog = new THREE.Fog(COLUMN_COLOUR, 36, 90);
   scene.environment = studioEnvironment();
   scene.environmentIntensity = .57;
 
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 100);
 
   const fill = new THREE.HemisphereLight('#f9fbff', '#c6bcb6', .88);
-  const key = new THREE.DirectionalLight('#fffaf4', 2.08);
+  const key = new THREE.DirectionalLight('#fff9ef', 2.19);
   key.position.set(3, 16, 10);
   key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024);
@@ -91,25 +91,12 @@ function createScene() {
   key.shadow.intensity = .72;
   key.shadow.normalBias = .028;
   key.shadow.bias = -.00015;
-  const rim = new THREE.DirectionalLight('#e6eeff', .48);
+  const rim = new THREE.DirectionalLight('#f9c1b1', .55);
   rim.position.set(4, 4, -10);
   scene.add(fill, key, rim);
 
-  // Opaque graphite darkens down the column, with a softly lit bevel at the lip.
-  const columnFadeStart = uniform(-3);
-  const columnFadeEnd = uniform(-10);
-  const platformMaterial = new THREE.MeshPhysicalNodeMaterial({ color: NEUTRAL_COLUMN_COLOUR,
-    roughness: .81, metalness: 0, specularIntensity: .23 });
-  const top = smoothstep(.08, .94, normalWorld.y);
-  const lift = smoothstep(columnFadeEnd, columnFadeStart, positionWorld.y);
-  // A hairline inlay follows the rounded corners and shrinks with the arena.
-  const inlay = positionGeometry.xz.abs().sub(PLATFORM_SIZE / 2 - .69);
-  const distanceToLine = max(inlay, 0).length().add(max(inlay.x, inlay.y).min(0)).sub(.28).abs();
-  const feather = fwidth(distanceToLine).max(.001);
-  const line = float(1).sub(smoothstep(.009, feather.add(.009), distanceToLine)).mul(top);
-  const graphite = materialColor.rgb.mul(mix(.82, 1.22, top)).add(line.mul(.035));
-  platformMaterial.colorNode = mix(vec3(.025, .025, .028), graphite, lift);
-  const platform = new THREE.Mesh(new RoundedBoxGeometry(PLATFORM_SIZE, CLIFF_DEPTH, PLATFORM_SIZE, 7, PLATFORM_RADIUS), platformMaterial);
+  const inkColumn = createInkColumn(inkRush);
+  const platform = new THREE.Mesh(new RoundedBoxGeometry(PLATFORM_SIZE, CLIFF_DEPTH, PLATFORM_SIZE, 7, PLATFORM_RADIUS), inkColumn.material);
   platform.position.y = -CLIFF_DEPTH / 2;
   platform.receiveShadow = true;
   scene.add(platform);
@@ -120,7 +107,9 @@ function createScene() {
   scene.userData.grainTexture = grainTexture;
   const fireGlow = createFireGlow(scene);
   const flames = createFlames(scene, geometry);
-  const material = createCubeMaterial(atlas, grainTexture, { fireLight: fireGlow.emission });
+  const material = createCubeMaterial(atlas, grainTexture, {
+    fireLight: fireGlow.emission, arenaColour: inkRush.columnColour,
+  });
   const launcherNumber = uniform(simulation.readyNumber);
   const launcherColour = uniform(simulation.readyColour.clone());
   const launcherHeat = uniform(0);
@@ -334,12 +323,10 @@ function createScene() {
     fireSpreadEffects.update(simulation.bodies, camera, reducedMotion || Boolean(victory));
     fireGlow.update(simulation.bodies, camera, time * .001, reducedMotion || Boolean(victory));
   }
-  return { scene, camera, key, sync, launcher, columnFadeStart, columnFadeEnd, platformMaterial, takeoverEffects, fireGlow };
+  return { scene, camera, key, sync, launcher, inkColumn, takeoverEffects, fireGlow };
 }
 
-let { scene, camera, key, sync, launcher, columnFadeStart, columnFadeEnd, platformMaterial, takeoverEffects, fireGlow } = createScene();
-const neutralColumn = new THREE.Color(NEUTRAL_COLUMN_COLOUR);
-const targetColumn = neutralColumn.clone();
+let { scene, camera, key, sync, launcher, inkColumn, takeoverEffects, fireGlow } = createScene();
 let sceneDisposed = false;
 let viewTop = 6.9;
 let cameraTargetY = CAMERA_TARGET_Y;
@@ -376,8 +363,7 @@ function fitViewport(activeRenderer) {
   cameraTargetY = framing.targetY;
   launchMargin = framing.opponentMargin;
   playerLaunchMargin = framing.playerMargin;
-  columnFadeStart.value = -viewTop * .35;
-  columnFadeEnd.value = -viewTop * 1.05;
+  inkColumn.resize(framing.wallHeight, 1 - playerLaunchMargin / (2 * viewTop));
   const distance = cameraDistance(viewTop);
   camera.left = -viewTop * aspect;
   camera.right = viewTop * aspect;
@@ -445,12 +431,6 @@ function animate(timestamp) {
     updateCameraOrbit();
     orbitTransitioning = orbitAngle !== orbitTarget;
   }
-  const columnTransitioning = Math.abs(platformMaterial.color.r - targetColumn.r) + Math.abs(platformMaterial.color.g - targetColumn.g)
-      + Math.abs(platformMaterial.color.b - targetColumn.b) > .001;
-  if (columnTransitioning) {
-    platformMaterial.color.lerp(targetColumn, 1 - Math.exp(-Math.min(delta, .1) * 2));
-    needsRender = true;
-  }
   if (match?.state.phase === 'turn' && match.state.player === 'computer') {
     const base = opponentLauncherPosition(viewTop, cameraTargetY, launchMargin, orbitAngle);
     const elapsed = TURN_SECONDS * 1000 - (match.state.deadline - timestamp);
@@ -466,6 +446,8 @@ function animate(timestamp) {
     needsRender = true;
   }
   match?.tick(timestamp);
+  const columnChanging = inkRush.advance(delta);
+  if (columnChanging) needsRender = true;
   const handTarget = !victory && match &&
     ((match.state.phase === 'turn' && match.state.player === 'human') ||
       (match.state.phase === 'settling' && match.state.player === 'human' && match.state.reward)) ? 1 : 0;
@@ -520,7 +502,7 @@ function animate(timestamp) {
       !window.matchMedia('(prefers-reduced-motion: reduce)').matches) needsRender = true;
   if (needsRender) draw();
   if (completedVictory) ui.finish(completedVictory);
-  if ((!simulation.active || victory?.finished) && !columnTransitioning && !orbitTransitioning && (!victory || (victory.finished && victory.motionComplete)) && (!match || match.state.phase === 'finished')) {
+  if ((!simulation.active || victory?.finished) && !columnChanging && !orbitTransitioning && (!victory || (victory.finished && victory.motionComplete)) && (!match || match.state.phase === 'finished')) {
     renderer.setAnimationLoop(null);
     previousTime = undefined;
   }
@@ -725,6 +707,8 @@ function startMatch(humanColour) {
   const computerColour = opponentColour(humanColour);
   const winStreak = readWinStreak();
   playerColours = { human: humanColour, computer: computerColour };
+  inkRush.start(playerColours);
+  needsRender = true;
   ui.start(humanColour, computerColour);
   match = createMatch({ simulation, humanColour, computerColour, difficulty: Math.min(2, Math.floor(winStreak / 2)),
     onAutomaticThrow: automaticThrow,
@@ -756,15 +740,7 @@ function startMatch(humanColour) {
       }
       handMotion.active = humanTurn;
       if (!humanTurn) handMotion.dragging = false;
-      const leader = state.phase === 'finished' ? state.winner : state.scores.human === state.scores.computer ? null
-        : state.scores.human > state.scores.computer ? 'human' : 'computer';
-      if (leader !== lastLeader) {
-        lastLeader = leader;
-        targetColumn.copy(neutralColumn);
-        if (leader) targetColumn.lerp(new THREE.Color(playerColours[leader]), .065);
-        document.body.style.setProperty('--leader-colour', leader ? playerColours[leader] : '#808080');
-        document.body.style.setProperty('--leader-opacity', leader ? '.32' : '0');
-      }
+      inkRush.score(state.scores);
       const uiState = `${state.phase}:${state.player}:${state.round}:${Math.ceil(state.remaining)}:${state.count}:${state.shotLanded}:${state.bigHit}:${state.knockouts}:${state.reward?.number}:${state.reward?.startedAt}:${state.scores.human}:${state.scores.computer}:${state.fireProgress.human}:${state.fireProgress.computer}:${state.selectedIndex}:${state.humanHand.length}`;
       if (uiState !== lastMatchUi) { lastMatchUi = uiState; ui.update(state); }
       const ready = `${state.phase}:${state.player}:${simulation.readyNumber}:${simulation.readyFire}:${state.selectedIndex}:${state.humanHand.length}:${state.reward?.number}`;
@@ -870,7 +846,7 @@ function freshCanvas() {
   canvas = next;
   // A fresh scene also clears the shadow nodes cached by the previous GPU backend.
   gesture = undefined;
-  ({ scene, camera, key, sync, launcher, columnFadeStart, columnFadeEnd, platformMaterial, takeoverEffects, fireGlow } = createScene());
+  ({ scene, camera, key, sync, launcher, inkColumn, takeoverEffects, fireGlow } = createScene());
   sceneDisposed = false;
 }
 
@@ -969,8 +945,7 @@ function dispose() {
   victorySpread = undefined;
   simulation.dispose();
   ui?.dispose();
-  document.body.style.removeProperty('--leader-colour');
-  document.body.style.removeProperty('--leader-opacity');
+  inkRush.dispose();
   disposeScene();
   releaseRenderer(renderer);
   renderer = undefined;
@@ -994,7 +969,7 @@ function disposeScene() {
   const geometries = new Set();
   const materials = new Set();
   const instances = [];
-  const textures = new Set([scene.environment, scene.userData.grainTexture]);
+  const textures = new Set([scene.environment, scene.userData.grainTexture, inkColumn.mask]);
   scene.traverse(object => {
     if (object.isInstancedMesh) instances.push(object);
     if (object.geometry) geometries.add(object.geometry);

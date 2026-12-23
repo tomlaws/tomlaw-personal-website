@@ -161,10 +161,12 @@ export function arenaFraming(width, height, safeTop = 0, safeBottom = 0) {
   const viewTop = Math.max(13.8, worldWidth * height / width) / 2;
   const playerMargin = playerLauncherMarginForViewport(viewTop, height, portraitPhone, safeBottom);
   const opponentMargin = launcherMarginForViewport(viewTop, height, compact, safeTop);
-  // Leave one projected cube plus a little space below the near corner.
-  const maxTarget = (viewTop - playerMargin) / ISO_HEIGHT - PLATFORM_SIZE / 2 - 1.35;
-  const targetY = Math.min(CAMERA_TARGET_Y + (portraitPhone ? 1.5 : 0), maxTarget);
-  return { viewTop, targetY, playerMargin, opponentMargin };
+  // Reserve space between the hand and the near corner.
+  const handY = (viewTop - playerMargin) / ISO_HEIGHT - PLATFORM_SIZE / 2;
+  const targetY = Math.min(CAMERA_TARGET_Y + (portraitPhone ? 1.05 : -.86), handY - 2.21);
+  // Visible height at the midpoint of either front wall in the resting view.
+  const wallHeight = viewTop / ISO_HEIGHT - targetY - PLATFORM_SIZE / 4;
+  return { viewTop, targetY, playerMargin, opponentMargin, wallHeight };
 }
 
 export function launcherMarginForViewport(viewTop, height, compact = false, safeInset = 0) {

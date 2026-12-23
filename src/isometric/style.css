@@ -2,8 +2,8 @@
 @import '@fontsource/dm-sans/latin-800.css';
 
 :root {
-  color-scheme: dark;
-  background-color: #181818;
+  color-scheme: light;
+  background-color: #ffa044;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -22,22 +22,72 @@ html { height: 100dvh; }
 
 body {
   position: relative;
-  background-color: #181818;
-  background-image: radial-gradient(ellipse 65% 55% at 50% 48%, #303030 0%, #212121 48%, #181818 100%);
+  background:
+    repeating-conic-gradient(from 1.25deg at 50% 54%, #fff3ae45 0deg 6.9deg, transparent 6.9deg 15deg),
+    linear-gradient(#ffa044, #ffcc40, #ffe059, #ffa538);
 }
-
-body::before {
-  content: '';
+.ink-rush, .ink-rush::before, .ink-rush::after {
   position: absolute;
   inset: 0;
-  z-index: 0;
   pointer-events: none;
-  background: var(--leader-colour, transparent);
-  opacity: var(--leader-opacity, 0);
-  -webkit-mask-image: radial-gradient(ellipse 75% 65% at 50% 48%, #000 0%, transparent 100%);
-  mask-image: radial-gradient(ellipse 75% 65% at 50% 48%, #000 0%, transparent 100%);
-  transition: background-color 1.4s ease, opacity 1.4s ease;
 }
+.ink-rush {
+  --share: .5;
+  --left-ink: #22cdb0;
+  --right-ink: #ea536c;
+  overflow: hidden;
+}
+.ink-rush::before {
+  content: '';
+  background: radial-gradient(circle, #de622548 2.5px, transparent 2.9px) 0 0 / 9px 9px;
+  mask-image: radial-gradient(ellipse 54% 54% at 50% 54%, transparent 64%, black);
+}
+.ink-rush::after {
+  content: '';
+  background: radial-gradient(circle 43dvh at 50% 54%, #fffdcb, #ffee8100);
+}
+.ink-star, .ink-splash { position: absolute; z-index: 1; translate: -50% -50%; }
+.ink-star { rotate: 14deg; }
+.ink-splash {
+  width: min(403px, 46vw, 49dvh);
+  aspect-ratio: 1;
+  top: 27%;
+  left: 0;
+  rotate: 10deg;
+  color: var(--left-ink);
+  transform: scale(calc(.54 + var(--share)));
+}
+.ink-splash.computer {
+  top: 36%;
+  left: 100%;
+  rotate: 198deg;
+  color: var(--right-ink);
+  transform: scale(calc(1.54 - var(--share)));
+}
+.ink-splash svg { width: 100%; display: block; }
+.ink-burst {
+  position: absolute;
+  inset: 24% 4% 24% 44%;
+  opacity: 0;
+  border-radius: 50%;
+  background: repeating-conic-gradient(#fffbe1 0 5deg, #21213b 5deg 8deg, transparent 8deg 36deg);
+  mask-image: radial-gradient(circle closest-side, transparent 64%, black 65%);
+}
+@media (max-width: 600px) {
+  .ink-splash { width: min(213px, 55vw, 43dvh); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ink-splash { transition: transform .48s ease-in-out; }
+  .ink-splash svg { animation: ink-breathe 4.8s ease-in-out infinite alternate; }
+  .ink-splash.computer svg { animation-delay: -2s; }
+}
+@keyframes ink-breathe {
+  from { transform: scale(.976) rotate(-1deg); }
+  to { transform: scale(1.03) rotate(1deg); }
+}
+body:has(.game-overlay:not([hidden])) #isometric,
+.game-ui:has(.game-overlay:not([hidden])) > :not(.game-overlay) { visibility: hidden; }
+body:has(.game-overlay:not([hidden])) .ink-splash { transform: scale(.88); }
 
 #isometric {
   display: block;
@@ -378,7 +428,7 @@ body::before {
 #aim-impact-centre { fill: #fff; stroke: currentColor; stroke-width: 1.5; }
 .game-overlay {
   --accent: var(--your-colour);
-  --logo-colour: color-mix(in srgb, var(--accent) 62%, white);
+  --logo-colour: color-mix(in srgb, var(--accent) 86%, white);
   position: absolute;
   inset: 0;
   box-sizing: border-box;
@@ -386,7 +436,6 @@ body::before {
   overflow: auto;
   overscroll-behavior: contain;
   padding: calc(24px + var(--safe-top)) calc(20px + var(--safe-right)) calc(32px + var(--safe-bottom)) calc(20px + var(--safe-left));
-  background: radial-gradient(ellipse at 50% 46%, color-mix(in srgb, var(--accent) 11%, #262629) 0%, #1e1e21 62%, #171719);
   pointer-events: auto;
 }
 .panel-stack { margin: auto; width: min(100%, 520px); text-align: center; }
@@ -398,7 +447,9 @@ body::before {
   font: 700 clamp(44px, 9vw, 64px)/1 var(--display);
   letter-spacing: -.035em;
   transform: rotate(-4deg);
-  text-shadow: 0 .07em 0 #0006, 0 .14em .18em #0002;
+  -webkit-text-stroke: .095em #21213b;
+  paint-order: stroke fill;
+  text-shadow: 0 .09em #21213b, 0 .14em .18em #0002;
 }
 .wordmark span { color: var(--logo-colour); }
 .wordmark::before, .wordmark::after {
@@ -410,6 +461,7 @@ body::before {
   height: .105em;
   border-radius: 100% 45% 45% 100%;
   background: currentColor;
+  filter: drop-shadow(0 2px #21213b);
   box-shadow: -.01em -.23em 0 -.018em, .11em .22em 0 -.022em;
   transform: rotate(16deg);
 }
