@@ -123,10 +123,6 @@ body::before {
 .score-reel, .score-digit { display: block; }
 .score-digit { height: 1em; line-height: 1; text-align: center; }
 /* The emblem keeps its footprint when the clock passes to the other side. */
-.player-card.active {
-  transform: translateY(-3px);
-  box-shadow: var(--rim), 0 6px #b9b1a6, 0 14px 19px #07060759;
-}
 .player-card.inactive { opacity: .82; }
 .player-emblem {
   display: grid;
@@ -137,23 +133,23 @@ body::before {
   aspect-ratio: 1;
 }
 .player-emblem .ink-cube { width: 61%; }
-.player-card.active .player-emblem .ink-cube { display: none; }
+.player-card.active .player-emblem .ink-cube { width: 56%; }
 .ink-countdown {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   color: var(--card-colour);
-  filter: drop-shadow(0 1.5px 1px #322a2126);
+  overflow: visible;
+  filter: drop-shadow(0 1px 0 #fff);
 }
+.dial-bead { transform-origin: center; }
 @media (prefers-reduced-motion: no-preference) {
-  .player-card.active .ink-wave { animation: ink-ripple 2.1s linear infinite; }
-  @keyframes ink-ripple { to { transform: translateX(52px); } }
-  .player-card { transition: transform 180ms ease-out, opacity 180ms ease-out, box-shadow 180ms ease-out; }
+  .player-card { transition: opacity 180ms ease-out; }
   .player-card.urgent .player-emblem { animation: clock-pulse 1s ease-in-out 3; }
   @keyframes clock-pulse {
     0%, 100% { transform: scale(1); }
-    35% { transform: scale(1.11); }
+    50% { transform: scale(1.085); }
   }
 }
 .turn-status {

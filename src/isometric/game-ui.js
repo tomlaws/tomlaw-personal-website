@@ -74,18 +74,14 @@ const inkCube = `<svg class="ink-cube" aria-hidden="true" viewBox="0 0 48 52">
 
 function inkCountdown(side) {
   return `<svg class="ink-countdown" id="${side}-countdown" viewBox="0 0 48 48" hidden>
-    <defs><clipPath id="${side}-vessel"><path d="${cubeOutline}"/></clipPath></defs>
-    <g transform="translate(4 2) scale(.84)">
-      <path d="${cubeOutline}" fill="#e7dfd2" stroke="#bdb3a4" stroke-width="1.6"/>
-      <g clip-path="url(#${side}-vessel)">
-        <g class="ink-level">
-          <path class="ink-wave" d="M-78 0q13 4 26 0t26 0 26 0 26 0 26 0 26 0V56H-78Z"
-            fill="currentColor" stroke="#ffffffb0" stroke-width="1.8"/>
-        </g>
-        <path d="M0 13L24 26L48 13V0H0Z" fill="white" opacity=".36"/>
-        <path d="M24 26L48 13V52H24Z" fill="#1d1d2a" opacity=".19"/>
-        <path d="M2 14L24 26L46 14M24 26V50" fill="none" stroke="#fff" opacity=".6" stroke-width="1.45"/>
-        <path d="M5 20V30M9 10L19 5" fill="none" stroke="#fff" stroke-width="2.8" opacity=".78" stroke-linecap="round"/>
+    <circle cx="24" cy="24" r="21" fill="none" stroke="#cbbfb1" stroke-width="5.6"/>
+    <circle cx="24" cy="24" r="21" fill="none" stroke="#e4dccf" stroke-width="4.5"/>
+    <g class="dial-ink">
+      <circle class="dial-arc" cx="24" cy="24" r="21" fill="none" stroke="currentColor" stroke-width="4.7"
+        stroke-linecap="round" transform="rotate(-90 24 24)" pathLength="100" stroke-dasharray="100"/>
+      <g class="dial-bead">
+        <circle cx="24" cy="3" r="3.7" fill="currentColor" stroke="#b9ad9f" stroke-width=".6"/>
+        <circle cx="24" cy="3" r="1.65" fill="#fffdf5"/>
       </g>
     </g>
   </svg>`;

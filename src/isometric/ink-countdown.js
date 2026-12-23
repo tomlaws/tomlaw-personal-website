@@ -1,46 +1,46 @@
-// The tapered ends hold less ink per pixel than the middle of the cube.
-// Sample this curve once, then let the browser move the surface between ticks.
-function surfacePosition(elapsed) {
-  const y = elapsed < 1 / 6 ? 13 * Math.sqrt(6 * elapsed)
-    : elapsed > 5 / 6 ? 51 - 13 * Math.sqrt(6 * (1 - elapsed))
-      : 13 + 37.5 * (elapsed - 1 / 6);
-  return `translateY(${y}px)`;
-}
-const drain = Array.from({ length: 31 }, (_, index) => ({ transform: surfacePosition(index / 30) }));
-
-export function createInkCountdown(cube, durationSeconds) {
-  const level = cube.querySelector('.ink-level');
-  let animation;
+// The arc is normalised to 100 units. Its tip and the bead both start at noon.
+export function createInkCountdown(dial, durationSeconds) {
+  const ink = dial.querySelector('.dial-ink');
+  const arc = dial.querySelector('.dial-arc');
+  const bead = dial.querySelector('.dial-bead');
+  const duration = durationSeconds * 1000;
+  const animations = [];
 
   function cancel() {
-    animation?.cancel();
-    animation = undefined;
+    for (const animation of animations) animation.cancel();
+    animations.length = 0;
   }
 
   function hide() {
     cancel();
-    cube.toggleAttribute('hidden', true);
+    dial.toggleAttribute('hidden', true);
   }
 
   return {
     update(active, remaining, reducedMotion = false) {
       if (!active) return hide();
-      cube.toggleAttribute('hidden', false);
-      const elapsed = Math.max(0, Math.min(1, 1 - remaining / durationSeconds));
-      if (reducedMotion || typeof level.animate !== 'function') {
+      const fraction = Math.max(0, Math.min(1, remaining / durationSeconds));
+      dial.toggleAttribute('hidden', false);
+      ink.toggleAttribute('hidden', fraction === 0);
+      if (reducedMotion || !arc.animate || !bead.animate) {
         cancel();
-        level.style.transform = surfacePosition(elapsed);
+        arc.style.strokeDashoffset = String(100 * (1 - fraction));
+        bead.style.transform = `rotate(${360 * fraction}deg)`;
         return;
       }
-      const duration = durationSeconds * 1000;
-      const time = elapsed * duration;
-      if (!animation) {
-        animation = level.animate(drain, { duration, easing: 'linear', fill: 'both' });
-        animation.currentTime = time;
-      } else if (Math.abs(animation.currentTime - time) > 750) {
-        // Catch up after a suspended tab without restarting the animation.
-        animation.currentTime = time;
+
+      const time = duration * (1 - fraction);
+      if (!animations.length) {
+        const timing = { duration, easing: 'linear', fill: 'both' };
+        animations.push(
+          arc.animate([{ strokeDashoffset: '0' }, { strokeDashoffset: '100' }], timing),
+          bead.animate([{ transform: 'rotate(360deg)' }, { transform: 'rotate(0deg)' }], timing),
+        );
+      } else if (Math.abs(animations[0].currentTime - time) <= 750) {
+        return;
       }
+      // Seek both parts together after a suspended tab or a late turn update.
+      for (const animation of animations) animation.currentTime = time;
     },
     dispose: hide,
   };
