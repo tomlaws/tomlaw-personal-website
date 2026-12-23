@@ -37,8 +37,8 @@ await Promise.resolve();
 assert.ok(root.children.every(item => item.removed), 'Temporary fireflies are removed after arrival');
 const sources = [{ x: 1, y: 1 }, { x: 1, y: 1 }, { x: 145, y: 170 }, { x: 270, y: 180 }];
 flySpark(root, target, sources, '#fff', 800, 6, true);
-assert.ok(created[6].frames[0].transform.includes('145px, 170px'), 'Big Hit spark starts at its own badge');
-assert.ok(created[7].frames[0].transform.includes('270px, 180px'), 'Landing spark starts at its own badge');
+assert.ok(created[6].frames[0].transform.includes('145px, 170px'), 'The firefly starts at its supplied origin');
+assert.ok(created[7].frames[0].transform.includes('270px, 180px'), 'Full Spread spark starts at its own badge');
 assert.deepEqual(root.children.slice(4).map(item => item.frames.at(-1).transform.match(/translate3d\(([^,]+)/)[1]),
   ['115px', '130px', '25px', '40px'], 'Overflow targets the start of the next meter');
 assert.deepEqual(root.children.slice(4).map(item => item.options.delay), [0, 120, 500, 620],

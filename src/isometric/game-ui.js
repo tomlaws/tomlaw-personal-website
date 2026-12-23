@@ -38,7 +38,7 @@ export function shiftHandSelection(selected, steps, count) {
 }
 
 export function formatScoreChange(count) {
-  return count > 0 ? `+${count}` : '';
+  return count >= 0 ? `+${count}` : `${count}`;
 }
 
 export function updateCelebrationHud(root, finished) {
@@ -101,6 +101,7 @@ function playerCard(side, name) {
     <div class="fire-progress" id="${side}-fire-progress" role="progressbar"
       aria-label="${opponent ? 'Computer' : 'Your'} progress to a fire cube"
       aria-valuemin="0" aria-valuemax="${FIRE_COLOUR_THRESHOLD}" aria-valuenow="0">
+      <svg class="fire-progress-icon" aria-hidden="true" viewBox="0 0 16 16"><path d="M8 .8C8.9 4.8 11.2 7.1 15.2 8c-4 .9-6.3 3.2-7.2 7.2C7.1 11.2 4.8 8.9.8 8 4.8 7.1 7.1 4.8 8 .8Z"/></svg>
       <div class="fire-progress-pips" id="${side}-fire-pips" aria-hidden="true">${'<i></i>'.repeat(FIRE_COLOUR_THRESHOLD)}</div>
     </div>
     <span class="screen-reader-only" id="${side}-time" role="timer"></span>
@@ -137,7 +138,6 @@ function resultScore(side, name) {
 
 export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
   onHandDragStart = () => true, onHandDragMove = () => {}, onHandDragEnd = () => {} }) {
-  const sparkBonus = '<b>+1 <span aria-hidden="true">✦</span><span class="screen-reader-only"> spark</span></b>';
   const root = document.createElement('div');
   root.className = 'game-ui';
   root.innerHTML = `
@@ -151,10 +151,19 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
     <div class="shot-feedback" id="shot-feedback" aria-live="polite">
       <div class="gain" id="gain"></div>
       <div class="shot-bonuses">
-        <span class="shot-bonus big-hit-bonus" id="big-hit-bonus" hidden>BIG HIT! ${sparkBonus}</span>
-        <span class="shot-bonus landing-bonus" id="landing-bonus" hidden>LANDED! ${sparkBonus}</span>
+        <span class="burst-bonus" id="burst-bonus" hidden>
+          <svg class="burst-accent burst-accent-left" viewBox="0 0 24 32" fill="none" aria-hidden="true"><path d="M17 6 11 2M14 15H3M17 24 11 28" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+          <span class="burst-emblem" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 .8C8.9 4.8 11.2 7.1 15.2 8c-4 .9-6.3 3.2-7.2 7.2C7.1 11.2 4.8 8.9.8 8 4.8 7.1 7.1 4.8 8 .8Z"/></svg></span>
+          <span class="burst-title"><span class="burst-word"></span> <span class="burst-word-extra" hidden></span></span>
+          <svg class="burst-accent burst-accent-right" viewBox="0 0 24 32" fill="none" aria-hidden="true"><path d="M17 6 11 2M14 15H3M17 24 11 28" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+        </span>
       </div>
-      <span class="shot-bonus fire-unlocked" id="fire-unlocked-bonus" hidden><span aria-hidden="true">✧</span> CUBE IGNITED!</span>
+      <span class="fire-unlocked" id="fire-unlocked-bonus" hidden>
+        <svg class="ignite-rays ignite-rays-left" viewBox="0 0 24 32" fill="none" aria-hidden="true"><path d="M17 6 11 2M14 15H3M17 24 11 28" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>
+        <span class="ignite-emblem" aria-hidden="true"><svg class="ignite-flame" viewBox="3 0 18 22"><path class="ignite-flame-body" d="M12 1.5c.9 4.2 6.8 5.8 6.8 11.3 0 4.4-2.9 7.5-6.8 7.5s-6.8-3.1-6.8-7.3c0-2.9 1.3-4.7 3.4-6.9-.1 2.4 1 3.3 1.9 2.3 1.4-1.5.9-4.5 1.5-6.9Z"/><path class="ignite-flame-core" d="M12.2 10.5c.4 1.9 2.6 2.8 2.6 5.1 0 1.8-1.2 3.1-2.9 3.1s-2.9-1.3-2.9-3.1c0-1.6.8-2.5 1.9-3.5 0 1.1.5 1.5.9 1 .5-.5.3-1.5.4-2.6Z"/></svg></span>
+        <span class="ignite-tile">CUBE</span> <span class="ignite-tile ignite-tile-strong">IGNITED!</span>
+        <svg class="ignite-rays ignite-rays-right" viewBox="0 0 24 32" fill="none" aria-hidden="true"><path d="M17 6 11 2M14 15H3M17 24 11 28" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>
+      </span>
       <span class="knockout-cue" id="knockout-cue" hidden>
         <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
           <path d="m3 3 5 4 5-4m-10 6 5 4 5-4"/>
@@ -421,9 +430,9 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
     }, { duration: 1100, easing: 'ease-out', fill: 'forwards' });
     animation.onfinish = () => { cue.hidden = true; };
   }
-  function updateBonus(id, visible) {
+  function updateBonus(id, visible, replay = false) {
     const badge = get(id);
-    if (badge.hidden === !visible) return;
+    if (badge.hidden === !visible && !replay) return;
     badge.hidden = !visible;
     if (visible && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       badge.getAnimations().forEach(animation => animation.cancel());
@@ -435,7 +444,7 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
   function renderFeedback(player, shot, active) {
     const feedback = get('shot-feedback');
     const gain = get('gain');
-    const gainText = active ? formatScoreChange(shot.count) : '';
+    const gainText = active && shot.shotContacted ? formatScoreChange(shot.scoreChange) : '';
     const gainKey = `${player}:${gainText}`;
     const colour = playerColours[player];
     if (gainKey !== previousGain) {
@@ -452,16 +461,22 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
         ], { duration: 260, easing: 'ease-out' });
       }
     }
-    updateBonus('big-hit-bonus', active && shot.bigHit);
-    updateBonus('landing-bonus', active && shot.shotLanded);
+    let tierChanged = false;
+    if (active && shot.burstLevel) {
+      const badge = get('burst-bonus');
+      tierChanged = badge.dataset.level !== String(shot.burstLevel);
+      badge.querySelector('.burst-word').textContent = ['POP!', 'BURST!', 'MEGA'][shot.burstLevel - 1];
+      const extra = badge.querySelector('.burst-word-extra');
+      extra.textContent = shot.burstLevel === 3 ? 'BURST!' : '';
+      extra.hidden = shot.burstLevel !== 3;
+      badge.dataset.level = shot.burstLevel;
+    }
+    updateBonus('burst-bonus', active && shot.burstLevel > 0, tierChanged);
   }
   return {
-    flySpark({ player, origin, duration, unused, bonuses, progress, canWrap }) {
-      const origins = Array(unused).fill(origin);
-      for (const bonus of bonuses) {
-        const badge = get(`${bonus}-bonus`).querySelector('b').getBoundingClientRect();
-        origins.push({ x: badge.left + badge.width / 2, y: badge.top + badge.height / 2 });
-      }
+    flySpark({ player, amount, duration, progress, canWrap }) {
+      const badge = get('burst-bonus').getBoundingClientRect();
+      const origins = Array.from({ length: amount }, () => ({ x: badge.left + badge.width / 2, y: badge.top + badge.height / 2 }));
       flySpark(root, get(`${player}-fire-progress`), origins, playerColours[player], duration, progress, canWrap);
     },
     showAim(points, marker, colour = 'var(--your-colour)', launcherRadius = 0) {
@@ -514,7 +529,7 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
         const active = phase === 'turn' && player === side;
         const card = get(`${side}-card`);
         card.classList.toggle('active', active);
-        card.classList.toggle('inactive', phase === 'turn' && !active);
+        card.classList.toggle('inactive', (phase === 'turn' || phase === 'settling') && player !== side);
         card.classList.toggle('urgent', active && remaining <= 3);
         countdowns[side].update(active, remaining, reducedMotion);
         const seconds = Math.ceil(remaining);
@@ -527,7 +542,13 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
       renderFeedback(player, state, settling);
       updateKnockout(settling ? state.knockouts : 0, reducedMotion);
       updateBonus('fire-unlocked-bonus', settling && Boolean(reward));
-      if (reward) get('reward-ember').style.setProperty('--ember-colour', playerColours[player]);
+      if (reward) {
+        const colour = playerColours[player];
+        const badge = get('fire-unlocked-bonus');
+        badge.style.setProperty('--ignite-colour', colour);
+        badge.style.setProperty('--ignite-ink', usesDarkInk(colour) ? '#211b23' : '#fffdf8');
+        get('reward-ember').style.setProperty('--ember-colour', colour);
+      }
     },
     positionRewardEmber(target, progress) {
       const ember = get('reward-ember');

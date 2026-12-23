@@ -11,9 +11,10 @@ assert.equal(territoryShare({ human: 10, computer: 6 }), .625);
 assert.equal(territoryShare({ human: 0, computer: 3 }), 0);
 assert.equal(territoryShare({ human: 5, computer: 0 }), 1);
 
-assert.equal(formatScoreChange(0), '', 'Contact without a conversion leaves the gain indicator empty');
+assert.equal(formatScoreChange(0), '+0', 'A score-neutral collision is explicit');
 assert.equal(formatScoreChange(1), '+1');
 assert.equal(formatScoreChange(3), '+3');
+assert.equal(formatScoreChange(-2), '-2', 'A loss is shown as a negative change');
 const weightedCounts = new Map();
 for (let sample = 0; sample < 1500; sample++) {
   const hand = [1, 2, 3, 4, 5, 6].map(number => ({ number, fire: false }));
@@ -67,6 +68,7 @@ thrown.userData.landed = true;
 tick(2);
 assert.equal(game.state.count, 0, 'Landing is separate from recolouring feedback');
 assert.equal(game.state.scores.human, 2, 'The landed cube contributes to the visible score');
+assert.equal(game.state.scoreChange, 1, 'The landed cube contributes to the score change');
 function convert(index, amount) {
   for (const target of captures.slice(index, index + amount)) {
     const previousPlayer = target.userData.player;
@@ -80,30 +82,30 @@ assert.equal(game.state.count, 2);
 assert.equal(game.state.takeovers, 2, 'Only opponent-owned cubes count as takeovers');
 assert.deepEqual(takeovers.map(entry => entry.event.body), captures.slice(0,2));
 assert.deepEqual(game.state.scores, {human:4, computer:2});
-assert.equal(game.state.fullSpread, false);
-assert.equal(game.state.bigHit, false);
+assert.equal(game.state.scoreChange, 3, 'The score change includes the landing and captures');
+assert.equal(game.state.burstLevel, 1, 'Two coloured cubes produce Pop');
 assert.equal(game.state.reward, null);
 existing.position.y = neutral.position.y = -2;
 tick(4);
 assert.equal(game.state.count, 2, 'Falling cubes do not erase completed recolourings');
 assert.equal(game.state.scores.human, 3, 'Falling cubes reduce the live score');
+assert.equal(game.state.scoreChange, 2, 'A falling owned cube reduces the shot score change');
 assert.equal(game.state.knockouts, 0, 'Own and neutral cubes cannot earn fire');
 convert(2, 2);
 tick(5);
 assert.equal(game.state.count, 4);
-assert.equal(game.state.fullSpread, false, 'A big hit does not require full capacity');
-assert.equal(game.state.bigHit, true);
-assert.equal(game.state.scores.human, 5, 'A big hit adds no invisible points');
-assert.equal(game.state.reward, null, 'A big hit cannot unlock fire');
+assert.equal(game.state.burstLevel, 2, 'Four coloured cubes produce Burst');
+assert.equal(game.state.scores.human, 5, 'A partial spread adds no invisible points');
+assert.equal(game.state.reward, null, 'A partial spread cannot unlock fire');
 convert(4, 4);
 tick(6);
 assert.equal(game.state.count, 8);
 assert.equal(game.state.takeovers, 2, 'Neutral captures still count towards spread, but do not trigger takeovers');
 assert.equal(takeovers.length, 2, 'Each completed opposing capture triggers one effect');
-assert.equal(game.state.fullSpread, true);
+assert.equal(game.state.burstLevel, 3);
 const reward = game.state.reward;
 assert.equal(reward, null, 'Colouring does not unlock fire');
-assert.equal(game.state.fireProgress.human, 0, 'Big Hit spark waits for settlement');
+assert.equal(game.state.fireProgress.human, 0, 'Burst Spark waits for settlement');
 assert.deepEqual(game.state.humanHand, originalHand);
 victims[0].position.x = 20;
 tick(7);
@@ -132,7 +134,7 @@ simulation.shotLanded = true;
 tick(12);
 assert.equal(simulation.active, true, 'Fallen cubes are still descending');
 assert.equal(game.state.shotLanded, true);
-assert.equal(game.state.fireProgress.human, 2, 'One Big Hit and one landing, regardless of excess captures');
+assert.equal(game.state.fireProgress.human, 3, 'A completed six earns three Spark, regardless of excess captures');
 assert.equal(game.state.count, 8);
 assert.deepEqual(game.state.scores, {human:8, computer:0});
 tick(12 + TURN_SETTLE_MS);
@@ -159,6 +161,20 @@ assert.deepEqual(game.state.scores, {human:6, computer:1}, 'Takeover feedback ad
 captures[3].position.y = -2;
 tick(1001);
 assert.equal(game.state.knockouts, 1, 'The computer cannot earn a knockout for its newly captured cube');
+
+const ownCube = cube('human');
+const lossSimulation = { arenaSettled: true, shotIds: [], bodies: [ownCube], setReadyColour() {}, setReadyCube() {},
+  shotStatus() { return { contacted: true, landed: false }; }, drainColourEvents() { return []; } };
+const lossGame = createMatch({ simulation: lossSimulation, humanColour: '#44ccff', computerColour: '#ff7755',
+  startingRandom: () => 0, random: () => .5, onChange() {}, onFinish() {}, onAutomaticThrow() {} });
+lossGame.tick(0); lossGame.tick(MATCH_INTRO_MS);
+lossSimulation.shotIds = [9]; lossSimulation.arenaSettled = false;
+assert.equal(lossGame.submit(), true);
+lossGame.tick(MATCH_INTRO_MS + 1);
+assert.equal(lossGame.state.scoreChange, 0, 'A collision with no score change is neutral');
+ownCube.position.y = -2;
+lossGame.tick(MATCH_INTRO_MS + 2);
+assert.equal(lossGame.state.scoreChange, -1, 'Losing an owned cube produces a negative score change');
 
 const transitioning = cube('computer');
 const pendingSimulation = { arenaSettled: true, shotIds: [], bodies: [transitioning], setReadyColour() {}, setReadyCube() {},

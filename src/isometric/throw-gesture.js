@@ -125,7 +125,8 @@ export function aimedThrow(start, end, origin, viewportHeight, unitsPerPixel, ro
 
 // Once shown, launch the exact trajectory the player saw. A release can
 // arrive between animation frames or after their finger has slowed down.
-export function releasedAim(start, end, origin, viewportHeight, unitsPerPixel, rotation = 0, displayOrigin = origin) {
+export function releasedAim(start, end, origin, viewportHeight, unitsPerPixel, rotation = 0, displayOrigin = origin, overLauncher = false) {
+  if (overLauncher || Math.hypot(end.x - start.x, end.y - start.y) < 12) return null;
   if (start.preview) return start.preview;
   const velocity = aimedThrow(start, end, origin, viewportHeight, unitsPerPixel, rotation, displayOrigin);
   return velocity ? { origin, velocity } : null;
@@ -188,9 +189,20 @@ export function rotateAroundY(vector, angle) {
   return { x: vector.x * cosine + vector.z * sine, y: vector.y, z: -vector.x * sine + vector.z * cosine };
 }
 
-// A deliberate horizontal swipe advances exactly one of the four corners.
-export function arenaSwipeTarget(baseAngle, dx, dy) {
-  if (Math.abs(dx) < 36 || Math.abs(dx) <= Math.abs(dy) * 1.2) return baseAngle;
+// Follow the camera's orbit so hand cubes keep the same screen orientation.
+export function launcherYaw(orbitAngle) {
+  return orbitAngle;
+}
+
+// Recognize diagonal swipes and keep rotating once the direction is established.
+export function arenaSwipeProgress(dx, dy, width, locked = false) {
+  const active = locked || (Math.abs(dx) >= 12 && Math.abs(dx) > Math.abs(dy) * .55);
+  return { locked: active, progress: active ? Math.max(-1, Math.min(1, dx / Math.max(1, Math.min(180, width * .45)))) : 0 };
+}
+
+// A deliberate swipe advances exactly one of the four corners.
+export function arenaSwipeTarget(baseAngle, dx, dy, locked = false) {
+  if (Math.abs(dx) < 36 || (!locked && Math.abs(dx) <= Math.abs(dy) * .55)) return baseAngle;
   return baseAngle - Math.sign(dx) * Math.PI / 2;
 }
 

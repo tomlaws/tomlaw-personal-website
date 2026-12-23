@@ -45,24 +45,25 @@ function inkSurface(grain) {
 
 // The advancing ink replaces the frost and its transparency together. The
 // face highlights use the cube's own UVs, with no refraction render pass.
-function applyFrost(material, face, coverage) {
+function applyFrost(material, face, coverage, grain) {
   const line = smoothstep(.403, .498, face.x.max(face.y));
   const rim = smoothstep(.04, .53, normalViewGeometry.z.abs()).oneMinus();
-  const edge = line.mul(.26).add(rim.mul(.30));
+  const edge = line.mul(.16).add(rim.mul(.16));
   const shine = uv().x.add(uv().y.mul(.42));
   const bands = smoothstep(.01, .13, shine.sub(.5).abs()).oneMinus()
     .add(smoothstep(.008, .035, shine.sub(.69).abs()).oneMinus().mul(.55));
   const top = normalWorld.y.max(0);
-  const frost = mix(color('#bbd2e6'), color('#fffdf8'), top.mul(.64).add(edge).clamp());
-  const opacity = float(.60).add(top.mul(.09)).add(edge).add(bands.mul(.043)).clamp();
-  const glint = vec3(.84, .95, 1).mul(edge.mul(.62).add(bands.mul(.035)).add(.055));
+  const frost = mix(color('#dcecf5'), color('#fffefa'), top.mul(.42).add(edge.mul(.45)).clamp())
+    .mul(grain.mul(.06).add(.98));
+  const opacity = float(.48).add(top.mul(.07)).add(edge).add(bands.mul(.02)).clamp();
+  const glint = vec3(.84, .95, 1).mul(edge.mul(.38).add(bands.mul(.03)).add(.065));
   material.transparent = true;
   material.depthWrite = false;
   material.ior = 1.47;
   material.colorNode = mix(frost, material.colorNode, coverage);
   material.opacityNode = mix(opacity, 1, coverage);
-  material.roughnessNode = mix(.39, material.roughnessNode, coverage);
-  material.specularIntensityNode = mix(.92, material.specularIntensityNode, coverage);
+  material.roughnessNode = mix(.82, material.roughnessNode, coverage);
+  material.specularIntensityNode = mix(.58, material.specularIntensityNode, coverage);
   material.emissiveNode = material.emissiveNode.add(glint.mul(coverage.oneMinus()));
 }
 
@@ -78,9 +79,11 @@ export function createCubeMaterial(atlas, grainTexture, { preview, fireLight = v
   const face = uv().sub(.5).abs();
   const edge = smoothstep(.405, .5, face.x.max(face.y));
   const pigment = colour.mul(grain.mul(.13).add(.96)).mul(contact).mul(normalWorld.y.mul(.105).add(.92))
-    .mul(float(1).sub(edge.mul(.075)));
+    .mul(float(1).sub(edge.mul(.035)));
   const numeral = float(1).sub(mark.r).mul(1.88).clamp();
-  const lightness = colour.dot(vec3(.213, .715, .072));
+  // Hand previews can be dimmed for depth, but that should not change which
+  // engraving colour is chosen for the player's actual cube colour.
+  const lightness = (preview?.contrastColour ?? colour).dot(vec3(.213, .715, .072));
   const dark = float(1).sub(smoothstep(.065, .18, lightness));
   const engraving = mix(pigment.mul(.31), vec3(.86, .9, .94), dark);
   // The active fire cube keeps its original matte finish under the translucent shell.
@@ -99,10 +102,10 @@ export function createCubeMaterial(atlas, grainTexture, { preview, fireLight = v
       const match = smoothstep(.015, .22, colour.sub(uniform(arenaColour)).length()).oneMinus();
       const rim = edge.mul(smoothstep(.12, .74, normalViewGeometry.z.abs()).oneMinus())
         .mul(match).mul(heat.oneMinus());
-      material.colorNode = material.colorNode.mul(rim.mul(dark.oneMinus()).mul(.75).oneMinus());
+      material.colorNode = material.colorNode.mul(rim.mul(dark.oneMinus()).mul(.25).oneMinus());
       material.emissiveNode = material.emissiveNode.add(vec3(.13, .14, .19).mul(rim).mul(dark));
     }
-    if (frosted) applyFrost(material, face, coverage);
+    if (frosted) applyFrost(material, face, coverage, grain);
   }
   return material;
 }

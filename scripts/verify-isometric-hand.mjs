@@ -1,6 +1,25 @@
 import assert from 'node:assert/strict';
 import { createRandomHands, createMatch, draggedHandPosition, handOffset, handSpacingForViewport, movingHandOffset, nearestHandIndex, MATCH_INTRO_MS, MATCH_ROUNDS, TURN_SECONDS, TURN_SETTLE_MS } from '../src/isometric/match.js';
 import { shiftHandSelection } from '../src/isometric/game-ui.js';
+import { launcherYaw, rotateAroundY } from '../src/isometric/throw-gesture.js';
+import { OrthographicCamera, Vector3 } from 'three/webgpu';
+
+const camera = new OrthographicCamera(-4, 4, 4, -4, .1, 50);
+const up = new Vector3(0, 1, 0);
+const corners = [new Vector3(.5, .5, .5), new Vector3(-.5, .5, .5), new Vector3(.5, -.5, -.5)];
+let reference;
+for (const angle of [0, .23, Math.PI / 4, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+  const view = rotateAroundY({ x: 8, y: 8, z: 8 }, angle);
+  camera.position.set(view.x, view.y, view.z);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld(true);
+  const projected = corners.map(corner => corner.clone().applyAxisAngle(up, launcherYaw(angle)).project(camera));
+  reference ??= projected;
+  for (let i = 0; i < projected.length; i++) {
+    assert.ok(Math.abs(projected[i].x - reference[i].x) < 1e-10 && Math.abs(projected[i].y - reference[i].y) < 1e-10,
+      'The hand cube keeps the same screen orientation during and after arena rotation');
+  }
+}
 
 assert.equal(shiftHandSelection(0, -1, 6), 0, 'scrolling past the start stops at the first cube');
 assert.equal(shiftHandSelection(5, 1, 6), 5, 'scrolling past the end stops at the last cube');

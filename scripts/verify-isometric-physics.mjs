@@ -1,11 +1,22 @@
 import assert from 'node:assert/strict';
 import { createFallingCubes, CUBE_COUNT } from '../src/isometric/physics.js';
-import { AIM_REACH_MULTIPLIER, CAMERA_TARGET_Y, LAUNCHER_MARGIN, aimedThrow, ballisticVelocity, arenaSwipeTarget, classifyLauncherGesture, computerViewForTarget, countdownShake, launcherDragOffset, launcherMarginForViewport, playerLauncherMarginForViewport, launcherPosition, opponentLauncherPosition, opponentThrowVelocity, recordDragMotion, rotateAroundY, throwFromDrag } from '../src/isometric/throw-gesture.js';
+import { AIM_REACH_MULTIPLIER, CAMERA_TARGET_Y, LAUNCHER_MARGIN, aimedThrow, ballisticVelocity, arenaSwipeProgress, arenaSwipeTarget, classifyLauncherGesture, computerViewForTarget, countdownShake, launcherDragOffset, launcherMarginForViewport, playerLauncherMarginForViewport, launcherPosition, opponentLauncherPosition, opponentThrowVelocity, recordDragMotion, rotateAroundY, throwFromDrag } from '../src/isometric/throw-gesture.js';
 
 assert.equal(arenaSwipeTarget(0, 100, 5), -Math.PI / 2, 'A right swipe turns one corner');
 assert.equal(arenaSwipeTarget(0, -100, 5), Math.PI / 2, 'A left swipe turns one corner');
 assert.equal(arenaSwipeTarget(Math.PI / 2, 10, 0), Math.PI / 2, 'A small movement returns to the current corner');
-assert.equal(arenaSwipeTarget(0, 60, 80), 0, 'A vertical gesture does not rotate');
+assert.equal(arenaSwipeTarget(0, 30, 100), 0, 'A vertical gesture does not rotate');
+for (const direction of [-1, 1]) {
+  const diagonal = arenaSwipeProgress(direction * 45, -70, 390);
+  assert.equal(diagonal.locked, true, 'A diagonal swipe starts rotating');
+  const continued = arenaSwipeProgress(direction * 70, -180, 390, diagonal.locked);
+  assert.equal(continued.locked, true, 'The gesture remains locked when it becomes steeper');
+  assert.ok(Math.abs(continued.progress) > Math.abs(diagonal.progress), 'Rotation continues smoothly as the finger moves horizontally');
+  assert.equal(arenaSwipeTarget(0, direction * 70, -180, continued.locked), -direction * Math.PI / 2,
+    'A recognized diagonal gesture snaps to the intended corner');
+}
+assert.equal(arenaSwipeProgress(10, -100, 390).locked, false, 'A mostly vertical gesture does not start rotation');
+assert.equal(arenaSwipeTarget(0, 20, -150, true), 0, 'A short swipe still returns to its initial corner');
 assert.ok(Math.abs(arenaSwipeTarget(3 * Math.PI / 2, -100, 0) - 2 * Math.PI) < 1e-9, 'Four swipes return to the original view');
 assert.equal(computerViewForTarget(0, { x: -3, z: -3 }), 0, 'Computer keeps a good view');
 assert.equal(computerViewForTarget(0, { x: 3, z: 3 }), Math.PI, 'Computer turns towards a distant target');

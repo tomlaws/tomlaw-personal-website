@@ -51,8 +51,12 @@ const side = impactMarker({ point: { x: 2, y: 1, z: 1 }, normal: { x: -1, y: 0, 
 assert.deepEqual(side.centre, project({ x: 1.985, y: 1.2, z: 1 }), 'Side impacts place the marker on the side, not the floor');
 
 const displayed = { origin: { x: 2, y: 1, z: 2 }, velocity: { x: -5, y: 10, z: -5 } };
-assert.equal(releasedAim({ x: 0, y: 0, preview: displayed }, { x: 5, y: 5, time: 500 }, origin, 800, .02), displayed,
+assert.equal(releasedAim({ x: 0, y: 0, preview: displayed }, { x: 30, y: 30, time: 500 }, origin, 800, .02), displayed,
   'Release keeps the displayed trajectory even when finger speed changes');
+assert.equal(releasedAim({ x: 0, y: 0, preview: displayed }, { x: 5, y: 5, time: 500 }, origin, 800, .02), null,
+  'Returning to the start cancels even if an earlier aim was displayed');
+assert.equal(releasedAim({ x: 0, y: 0, preview: displayed }, { x: 30, y: 0, time: 500 }, origin, 800, .02, 0, origin, true), null,
+  'Returning anywhere inside the launcher cancels the throw');
 assert.equal(releasedAim({ x: 0, y: 0 }, { x: 1, y: 1, time: 1 }, origin, 800, .02), null, 'A tap still does not launch');
 
 // Project the same arena targets into each layout. Holding still and

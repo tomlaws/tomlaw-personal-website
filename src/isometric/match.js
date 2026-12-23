@@ -8,7 +8,6 @@ export const TURN_SETTLE_MS = 550;
 export const FIRE_REWARD_MS = 950;
 export const SPARK_TRANSFER_MS = 800;
 export const FIRE_COLOUR_THRESHOLD = 8;
-const BIG_HIT_THRESHOLD = 4;
 export const MAX_HAND_TOTAL_DIFFERENCE = 4;
 
 // The hand has fixed ends; moving beyond either end cannot wrap around.
@@ -70,7 +69,11 @@ export function matchResult(bodies) {
 }
 
 function emptyFeedback() {
-  return { count: 0, takeovers: 0, knockouts: 0, shotContacted: false, shotLanded: false, fullSpread: false, bigHit: false, reward: null };
+  return { count: 0, scoreChange: 0, takeovers: 0, knockouts: 0, shotContacted: false, shotLanded: false, burstLevel: 0, reward: null };
+}
+
+export function burstSpark(colouredCount) {
+  return Math.ceil(Math.max(0, Math.min(6, colouredCount)) / 2);
 }
 
 export function upgradeFireCube(hand, now, random = Math.random) {
@@ -119,8 +122,8 @@ export function chooseComputerShot(bodies, hand, difficulty = 0, random = Math.r
     const edgeRisk = Math.max(0, Math.max(Math.abs(position.x), Math.abs(position.z)) - (half - 1.15));
     hand.forEach((cube, index) => {
       const captures = Math.min(cube.number, cube.fire ? chained : direct);
-      // Estimate a successful landing and the same Big Hit bonus as a real throw.
-      const earnsFire = fireProgress + cube.number - captures + 1 + Number(captures >= BIG_HIT_THRESHOLD) >= FIRE_COLOUR_THRESHOLD;
+      // Estimate the same colouring tiers as a real throw.
+      const earnsFire = fireProgress + burstSpark(captures) >= FIRE_COLOUR_THRESHOLD;
       const fireReward = earnsFire && hand.some(other => other !== cube && !other.fire && other.number > 1) ? .9 : 0;
       const score = captures + fireReward - .18 * (cube.number - captures) - .35 * Number(cube.fire)
         - .7 * edgeRisk + .3 * edgeTargets;
@@ -201,12 +204,7 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
     }
   }
   function updateShot(shot, conversions, now) {
-    const { feedback, player, id, number } = shot;
-    const thrown = simulation.bodies.find(body => body.userData.shotId === id);
-    if (thrown) {
-      const position = thrown.translation();
-      shot.lastPosition = { x: position.x, y: position.y, z: position.z };
-    }
+    const { feedback, player, id } = shot;
     for (const event of conversions) {
       if (event.shotId !== id || event.player !== player) continue;
       if ((event.previousPlayer !== null && event.previousPlayer !== (player === 'human' ? 'computer' : 'human')) ||
@@ -218,8 +216,7 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
         onTakeover(event, now);
       }
     }
-    if (!feedback.fullSpread && feedback.count >= number) feedback.fullSpread = true;
-    if (!feedback.bigHit && feedback.count >= BIG_HIT_THRESHOLD) feedback.bigHit = true;
+    feedback.burstLevel = burstSpark(feedback.count);
     feedback.shotContacted = simulation.shotStatus(id).contacted;
   }
   function updateKnockouts(settled, now) {
@@ -249,7 +246,7 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
       onChange(state);
       return true;
     },
-    submit(origin) {
+    submit() {
       if (state.phase !== 'turn') return false;
       const ids = simulation.shotIds;
       if (ids.length !== 1) return false;
@@ -257,7 +254,7 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
       Object.assign(state, emptyFeedback());
       const [cube] = decks[state.player].splice(readyIndex, 1);
       activeShots = [{ id: ids[0], number: cube.number, fire: cube.fire, player: state.player, feedback: state,
-        captured: new Set(), sparksCredited: false, launchOrigin: origin ? { x: origin.x, y: origin.y, z: origin.z } : null }];
+        startingScore: arenaOwnership(simulation.bodies)[state.player], captured: new Set(), sparksCredited: false }];
       watchedCubes = new Map(simulation.bodies.filter(body =>
         (body.userData.player === 'human' || body.userData.player === 'computer') && isArenaCube(body) &&
         activeShots.some(shot => shot.player !== body.userData.player)).map(body => [body, body.userData.player]));
@@ -273,7 +270,10 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
       state.scores = arenaOwnership(simulation.bodies);
       const settled = (state.phase === 'preparing' || state.phase === 'settling') && simulation.arenaSettled;
       if (state.phase === 'settling') {
-        for (const shot of activeShots) updateShot(shot, conversions, now);
+        for (const shot of activeShots) {
+          updateShot(shot, conversions, now);
+          shot.feedback.scoreChange = state.scores[shot.player] - shot.startingScore;
+        }
         updateKnockouts(settled, now);
       }
       if (state.phase === 'preparing' && settled) {
@@ -287,20 +287,12 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
           for (const shot of activeShots) {
             shot.feedback.shotLanded = simulation.shotStatus(shot.id).landed;
             if (!shot.sparksCredited && !shot.sparkTransfer) {
-              // The visible number counts completed colourings, and is cleared
-              // by the physics engine at rest (even if the cube fell away).
-              // Derive the remainder from the throw budget so it survives removal.
-              const unused = Math.max(0, shot.number - shot.captured.size);
-              const bonuses = [];
-              if (shot.feedback.bigHit) bonuses.push('big-hit');
-              if (shot.feedback.shotLanded) bonuses.push('landing');
-              const amount = unused + bonuses.length;
+              const amount = shot.feedback.burstLevel;
               const duration = amount ? Math.max(0, sparkTransferDuration()) : 0;
               const progress = state.fireProgress[shot.player];
               const canWrap = decks[shot.player].some(cube => !cube.fire && cube.number > 1);
               shot.sparkTransfer = { amount, startedAt: now, duration, progress, canWrap, credited: 0, unlockAt: null };
-              if (duration > 0) sparkEvent = { player: shot.player, unused, bonuses, duration,
-                progress, canWrap, origin: shot.lastPosition ?? shot.launchOrigin };
+              if (duration > 0) sparkEvent = { player: shot.player, amount, duration, progress, canWrap };
             }
           }
         }
@@ -340,7 +332,7 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
         if (now >= state.deadline || (state.player === 'computer' && now >= state.computerAt)) onAutomaticThrow(state.player);
       }
       if (!finished) onChange(state);
-      // The landing badge must be visible before the UI measures the launch points.
+      // Bonus badges must be visible before the UI measures the launch points.
       if (sparkEvent) onSparkTransfer(sparkEvent);
     },
   };

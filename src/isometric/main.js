@@ -1,10 +1,10 @@
 import * as THREE from 'three/webgpu';
-import { uniform } from 'three/tsl';
+import { lights, uniform } from 'three/tsl';
 import { COLUMN_COLOUR, createInkColumn, createInkRush } from './ink-rush.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { contactShadows, studioEnvironment } from './studio-lighting.js';
 import { createFallingCubes, createVictoryPhysics, isArenaCube, CUBE_SIZE, CUBE_RADIUS, PLATFORM_SIZE, PLATFORM_RADIUS, CLIFF_DEPTH } from './physics.js';
-import { CAMERA_TARGET_Y, aimedThrow, arenaFraming, arenaSwipeTarget, ballisticVelocity, cameraDistance, classifyLauncherGesture, computerViewForTarget, countdownShake, displayedShotPoint, launcherPosition, opponentLauncherPosition, opponentThrowVelocity, recordDragMotion, releasedAim, rotateAroundY, shotOrigin } from './throw-gesture.js';
+import { CAMERA_TARGET_Y, aimedThrow, arenaFraming, arenaSwipeProgress, arenaSwipeTarget, ballisticVelocity, cameraDistance, classifyLauncherGesture, computerViewForTarget, countdownShake, displayedShotPoint, launcherPosition, launcherYaw, opponentLauncherPosition, opponentThrowVelocity, recordDragMotion, releasedAim, rotateAroundY, shotOrigin } from './throw-gesture.js';
 import { PREVIEW_INTERVAL } from './trajectory.js';
 import { createGameUI } from './game-ui.js';
 import { createTakeoverEffects } from './takeover-effects.js';
@@ -95,6 +95,15 @@ function createScene() {
   rim.position.set(4, 4, -10);
   scene.add(fill, key, rim);
 
+  // The cubes get the softer preview lighting without changing the arena lights.
+  const cubeFill = new THREE.HemisphereLight('#f9fbff', '#c6bcb6', 1.7);
+  const cubeKey = new THREE.DirectionalLight('#fff9ef', 1.1);
+  cubeKey.position.copy(key.position);
+  const cubeRim = new THREE.DirectionalLight('#f9c1b1', .25);
+  cubeRim.position.copy(rim.position);
+  for (const light of [cubeFill, cubeKey, cubeRim]) light.updateMatrixWorld();
+  const cubeLights = lights([cubeFill, cubeKey, cubeRim]);
+
   const inkColumn = createInkColumn(inkRush);
   const platform = new THREE.Mesh(new RoundedBoxGeometry(PLATFORM_SIZE, CLIFF_DEPTH, PLATFORM_SIZE, 7, PLATFORM_RADIUS), inkColumn.material);
   platform.position.y = -CLIFF_DEPTH / 2;
@@ -109,6 +118,7 @@ function createScene() {
   const flames = createFlames(scene, geometry);
   const lighting = { fireLight: fireGlow.emission, arenaColour: inkRush.columnColour };
   const material = createCubeMaterial(atlas, grainTexture, lighting);
+  material.lightsNode = cubeLights;
   const frostMaterial = createCubeMaterial(atlas, grainTexture, { ...lighting, frosted: true });
   const launcherNumber = uniform(simulation.readyNumber);
   const launcherColour = uniform(simulation.readyColour.clone());
@@ -116,6 +126,7 @@ function createScene() {
   const launcherMaterial = createCubeMaterial(atlas, grainTexture, {
     preview: { number: launcherNumber, colour: launcherColour, heat: launcherHeat },
   });
+  launcherMaterial.lightsNode = cubeLights;
   const launcher = new THREE.Mesh(geometry, launcherMaterial);
   scene.add(launcher);
   const handColour = uniform(new THREE.Color('#ffffff'));
@@ -124,7 +135,10 @@ function createScene() {
     const number = uniform(0);
     const brightness = uniform(.78);
     const heat = uniform(0);
-    const previewMaterial = createCubeMaterial(atlas, grainTexture, { preview: { number, colour: previewColour.mul(brightness), heat } });
+    const previewMaterial = createCubeMaterial(atlas, grainTexture, {
+      preview: { number, colour: previewColour.mul(brightness), contrastColour: previewColour, heat },
+    });
+    previewMaterial.lightsNode = cubeLights;
     const mesh = new THREE.Mesh(geometry, previewMaterial);
     mesh.scale.setScalar(.7);
     mesh.visible = false;
@@ -233,9 +247,8 @@ function createScene() {
     const rewardPulse = reducedMotion ? 0 : Math.sin(Math.PI * THREE.MathUtils.clamp((rewardAge - 550) / 350, 0, 1));
     const shake = showHand && !reducedMotion
       ? countdownShake(match.state.remaining, time) : 0;
-    // Turn the ready cube and the whole hand with the changing view while
-    // retaining their screen position for selection and aiming.
-    launcher.rotation.y = -orbitAngle;
+    // Keep the hand's orientation stable on screen as the camera orbits.
+    launcher.rotation.y = launcherYaw(orbitAngle);
     launcher.rotation.z = shake;
     const handMoving = showHand && (handMotion.dragging || Math.abs(handMotion.target - handMotion.value) > .001);
     launcher.visible = match?.state.phase === 'turn' && !handMoving;
@@ -331,7 +344,7 @@ function createScene() {
         const scale = (.7 + .3 * centreWeight) * (1 + (rewarded ? .25 * rewardPulse : 0)) * Math.max(.001, handVisibility.value);
         preview.mesh.visible = Boolean(!showHand || handMoving || index !== selected);
         preview.mesh.scale.setScalar(scale);
-        preview.mesh.rotation.y = -orbitAngle;
+        preview.mesh.rotation.y = launcherYaw(orbitAngle);
         preview.mesh.rotation.z = showHand && index === selected ? shake : 0;
         preview.number.value = cube.number;
         preview.brightness.value = .78 + .22 * centreWeight + (rewarded ? .4 * rewardPulse : 0);
@@ -354,7 +367,7 @@ function createScene() {
       opponentPreview.number.value = reward.number;
       opponentPreview.brightness.value = 1 + .4 * rewardPulse;
       opponentPreview.mesh.position.copy(opponentLauncherPosition(viewTop, cameraTargetY, launchMargin, orbitAngle));
-      opponentPreview.mesh.rotation.y = -orbitAngle;
+      opponentPreview.mesh.rotation.y = launcherYaw(orbitAngle);
       opponentPreview.mesh.scale.setScalar(scale);
       opponentPreview.heat.value = emberProgress >= 1 ? 1 : 0;
       if (opponentPreview.heat.value) flames.preview(opponentPreview.mesh, opponentPreviewColour.value);
@@ -600,7 +613,7 @@ function scheduleHumanAim(end) {
       // slows down between the last displayed frame and pointer-up.
       gesture.preview = { origin, velocity };
     }
-    else ui.hideAim();
+    else { gesture.preview = undefined; ui.hideAim(); }
   });
 }
 
@@ -633,8 +646,9 @@ function moveDrag(event) {
   if (orbitGesture) {
     if (event.pointerId !== orbitGesture.id) return;
     const dx = event.clientX - orbitGesture.x, dy = event.clientY - orbitGesture.y;
-    const progress = Math.abs(dx) > Math.abs(dy) * 1.2 ? THREE.MathUtils.clamp(dx / Math.min(180, canvas.clientWidth * .45), -1, 1) : 0;
-    orbitAngle = orbitGesture.angle - progress * Math.PI / 2;
+    const swipe = arenaSwipeProgress(dx, dy, canvas.clientWidth, orbitGesture.locked);
+    orbitGesture.locked = swipe.locked;
+    orbitAngle = orbitGesture.angle - swipe.progress * Math.PI / 2;
     updateCameraOrbit();
     draw();
     return;
@@ -651,6 +665,14 @@ function moveDrag(event) {
       moveHandSwipe(dx, handSpacing());
       ui.hideAim();
     } else if (gesture.mode === 'throw') {
+      if (overLauncher(event)) {
+        gesture.preview = undefined;
+        clearTimeout(aimRestTimer);
+        if (aimFrame !== undefined) cancelAnimationFrame(aimFrame);
+        aimFrame = pendingAim = undefined;
+        ui.hideAim();
+        return;
+      }
       const end = { x: event.clientX, y: event.clientY, time: event.timeStamp };
       scheduleHumanAim(end);
       clearTimeout(aimRestTimer);
@@ -663,7 +685,7 @@ function moveDrag(event) {
 
 function endDrag(event) {
   if (orbitGesture && event.pointerId === orbitGesture.id) {
-    orbitTarget = arenaSwipeTarget(orbitGesture.base, event.clientX - orbitGesture.x, event.clientY - orbitGesture.y);
+    orbitTarget = arenaSwipeTarget(orbitGesture.base, event.clientX - orbitGesture.x, event.clientY - orbitGesture.y, orbitGesture.locked);
     orbitGesture = undefined;
     canvas.style.cursor = 'default';
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { orbitAngle = orbitTarget; updateCameraOrbit(); draw(); }
@@ -683,7 +705,7 @@ function endDrag(event) {
   }
   const launchOrigin = shotOrigin('human', orbitAngle);
   const release = event.button === 0 && event.isPrimary !== false &&
-    releasedAim(gesture, end, launchOrigin, canvas.clientHeight, launcherUnitsPerPixel(), orbitAngle, launcher.position);
+    releasedAim(gesture, end, launchOrigin, canvas.clientHeight, launcherUnitsPerPixel(), orbitAngle, launcher.position, overLauncher(event));
   const wasActive = simulation.active;
   if (release && match?.state.phase === 'turn' && match.state.player === 'human') {
     if (launchCurrentShot(release.velocity, release.origin)) match.submit(release.origin);
@@ -755,11 +777,8 @@ function startMatch(humanColour) {
   match = createMatch({ simulation, humanColour, computerColour, difficulty: Math.min(2, Math.floor(winStreak / 2)),
     onAutomaticThrow: automaticThrow,
     sparkTransferDuration: () => window.matchMedia('(prefers-reduced-motion: reduce)').matches || !Element.prototype.animate ? 0 : SPARK_TRANSFER_MS,
-    onSparkTransfer({ player, origin, duration, unused, bonuses, progress, canWrap }) {
-      const position = origin ?? (player === 'computer'
-        ? opponentLauncherPosition(viewTop, cameraTargetY, launchMargin, orbitAngle)
-        : launcherPosition(viewTop, cameraTargetY, playerLaunchMargin, orbitAngle));
-      ui.flySpark({ player, origin: screenPosition(position), duration, unused, bonuses, progress, canWrap });
+    onSparkTransfer({ player, amount, duration, progress, canWrap }) {
+      ui.flySpark({ player, amount, duration, progress, canWrap });
     },
     onKnockout(body, now) {
       if (!simulation.bodies.includes(body) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -783,7 +802,7 @@ function startMatch(humanColour) {
       handMotion.active = humanTurn;
       if (!humanTurn) handMotion.dragging = false;
       inkRush.score(state.scores);
-      const uiState = `${state.phase}:${state.player}:${state.round}:${Math.ceil(state.remaining)}:${state.count}:${state.shotLanded}:${state.bigHit}:${state.knockouts}:${state.reward?.number}:${state.reward?.startedAt}:${state.scores.human}:${state.scores.computer}:${state.fireProgress.human}:${state.fireProgress.computer}:${state.selectedIndex}:${state.humanHand.length}`;
+      const uiState = `${state.phase}:${state.player}:${state.round}:${Math.ceil(state.remaining)}:${state.count}:${state.shotContacted}:${state.shotLanded}:${state.burstLevel}:${state.knockouts}:${state.reward?.number}:${state.reward?.startedAt}:${state.scores.human}:${state.scores.computer}:${state.fireProgress.human}:${state.fireProgress.computer}:${state.selectedIndex}:${state.humanHand.length}`;
       if (uiState !== lastMatchUi) { lastMatchUi = uiState; ui.update(state); }
       const ready = `${state.phase}:${state.player}:${simulation.readyNumber}:${simulation.readyFire}:${state.selectedIndex}:${state.humanHand.length}:${state.reward?.number}`;
       if (ready !== lastReadyCube) { lastReadyCube = ready; needsRender = true; }
