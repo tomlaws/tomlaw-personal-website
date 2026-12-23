@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>InkClash · Countdown references</title>
-<!-- Open directly in a browser. These frozen examples are independent of the live B timer.
+<!-- Open directly in a browser. These frozen examples are independent of the live game.
      The optional fonts resolve from the project's installed dependencies. -->
 <style>
 @font-face { font-family: "Cube Fredoka"; font-weight: 700; src: url("../../node_modules/@fontsource/fredoka/files/fredoka-latin-700-normal.woff2"); }
@@ -35,7 +35,7 @@ button:first-child { background: #6ce2c9; min-width: 70px; }
   --computer-colour: #ffad85;
   --ink: #25262c;
   --muted: #655f59;
-  --porcelain: linear-gradient(158deg, #fffdf7 3%, #f6f1e8 54%, #ebe4d9);
+  --panel-background: linear-gradient(158deg, #fffdf7 3%, #f6f1e8 54%, #ebe4d9);
   --rim: inset 0 2px 1px #ffffffec, inset 0 -2px 3px #6b54421c;
   --well: inset 0 2px 3px #38241126, 0 1px 0 #ffffffeb;
   color: var(--ink);
@@ -60,7 +60,7 @@ button:first-child { background: #6ce2c9; min-width: 70px; }
   min-width: 0;
   border-radius: var(--corner);
   height: 84px;
-  background: var(--porcelain);
+  background: var(--panel-background);
   box-shadow: var(--rim), 0 5px #b9b1a6, 0 10px 16px #07060740;
 }
 .player-card {
@@ -196,7 +196,7 @@ body.phone article { max-width: 390px; }
   <button type="button" id="size">Phone width</button>
 </form>
 <article class="dial">
-  <h2>A · Porcelain dial</h2>
+  <h2>A · Ink dial</h2>
   <p>The bead follows the ink around the active cube.</p>
 </article>
 <article class="stamp">

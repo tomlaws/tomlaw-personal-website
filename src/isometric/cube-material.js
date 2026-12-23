@@ -1,7 +1,7 @@
 import { CanvasTexture, MeshPhysicalNodeMaterial } from 'three/webgpu';
 import { attribute, bumpMap, float, mix, normalWorld, positionGeometry, positionWorld, smoothstep, texture, uv, vec2, vec3 } from 'three/tsl';
 
-export function createGlazeTexture() {
+export function createGrainTexture() {
   const tile = document.createElement('canvas');
   tile.width = tile.height = 128;
   const ctx = tile.getContext('2d');
@@ -43,10 +43,10 @@ function inkSurface(grain) {
   };
 }
 
-export function ceramicMaterial(atlas, glaze, { preview, fireLight = vec3(0) } = {}) {
+export function createCubeMaterial(atlas, grainTexture, { preview, fireLight = vec3(0) } = {}) {
   const number = preview?.number ?? attribute('cubeNumber', 'float');
   const mark = texture(atlas, vec2(uv().x.add(number).div(8), uv().y));
-  const detail = texture(glaze, uv());
+  const detail = texture(grainTexture, uv());
   const grain = detail.r.sub(.5);
   const { colour, heat, wetEdge } = preview ?? inkSurface(grain);
   const material = new MeshPhysicalNodeMaterial({ map: atlas, roughness: .61, metalness: 0, specularIntensity: .32 });

@@ -37,7 +37,7 @@ def design_gallery(z):
     # A continuous sculpted figure-eight ceramic, open at the centre.
     b.slab('Galleria exhibition oval plinth',(mi.WING_WEST,-4.55),1.22,.80,z,.43,'Dusty plaster',.4)
     points=[(mi.WING_WEST+.42*math.sin(t),-4.55+.15*math.sin(2*t),z+1.33+.58*math.cos(t)) for t in [i*math.tau/80 for i in range(80)]]
-    b.tube('Galleria porcelain loop sculpture',points,.15,'Pale ceramic',True)
+    b.tube('Galleria loop sculpture',points,.15,'Pale ceramic',True)
     mi.chair(mi.WING_WEST-.70,-6.70,z,-.4)
     mi.plant(mi.WING_WEST+.66,-7.65,z,.75)
     mi.room('Galleria ceramics atelier',mi.WING_EAST,mi.ROOM_FRONT,mi.ROOM_BACK,mi.ROOM_WIDTH,z,'Ochre plaster',door=mi.WING_EAST-.66)

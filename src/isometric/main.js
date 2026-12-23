@@ -10,7 +10,7 @@ import { createTakeoverEffects } from './takeover-effects.js';
 import { createFlames } from './flame-envelope.js';
 import { createFireGlow } from './fire-glow.js';
 import { createFireSpreadEffects } from './fire-spread-effects.js';
-import { ceramicMaterial, createGlazeTexture, stainRadius } from './ceramic.js';
+import { createCubeMaterial, createGrainTexture, stainRadius } from './cube-material.js';
 import { impactMarker } from './impact-marker.js';
 import { createFallCueTracker } from './fall-cues.js';
 import { createMatch, draggedHandPosition, handSpacingForViewport, MATCH_ROUNDS, movingHandOffset, nearestHandIndex, SPARK_TRANSFER_MS, TURN_SECONDS } from './match.js';
@@ -118,15 +118,15 @@ function createScene() {
 
   const geometry = new RoundedBoxGeometry(CUBE_SIZE, CUBE_SIZE, CUBE_SIZE, 5, CUBE_RADIUS);
   const atlas = createNumberAtlas();
-  const glaze = createGlazeTexture();
-  scene.userData.glaze = glaze;
+  const grainTexture = createGrainTexture();
+  scene.userData.grainTexture = grainTexture;
   const fireGlow = createFireGlow(scene);
   const flames = createFlames(scene, geometry);
-  const material = ceramicMaterial(atlas, glaze, { fireLight: fireGlow.emission });
+  const material = createCubeMaterial(atlas, grainTexture, { fireLight: fireGlow.emission });
   const launcherNumber = uniform(simulation.readyNumber);
   const launcherColour = uniform(simulation.readyColour.clone());
   const launcherHeat = uniform(0);
-  const launcherMaterial = ceramicMaterial(atlas, glaze, {
+  const launcherMaterial = createCubeMaterial(atlas, grainTexture, {
     preview: { number: launcherNumber, colour: launcherColour, heat: launcherHeat },
   });
   const launcher = new THREE.Mesh(geometry, launcherMaterial);
@@ -137,7 +137,7 @@ function createScene() {
     const number = uniform(0);
     const brightness = uniform(.78);
     const heat = uniform(0);
-    const previewMaterial = ceramicMaterial(atlas, glaze, { preview: { number, colour: previewColour.mul(brightness), heat } });
+    const previewMaterial = createCubeMaterial(atlas, grainTexture, { preview: { number, colour: previewColour.mul(brightness), heat } });
     const mesh = new THREE.Mesh(geometry, previewMaterial);
     mesh.scale.setScalar(.7);
     mesh.visible = false;
@@ -191,7 +191,7 @@ function createScene() {
     inkFinish = buffer('inkFinish', 4);
     inkOrigin = buffer('inkOrigin', 3);
     cubes = new THREE.InstancedMesh(cubeGeometry, material, capacity);
-    cubes.name = 'ceramic-cubes';
+    cubes.name = 'arena-cubes';
     cubes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     cubes.castShadow = true;
     cubes.receiveShadow = true;
@@ -1002,7 +1002,7 @@ function disposeScene() {
   const geometries = new Set();
   const materials = new Set();
   const instances = [];
-  const textures = new Set([scene.environment, scene.userData.glaze]);
+  const textures = new Set([scene.environment, scene.userData.grainTexture]);
   scene.traverse(object => {
     if (object.isInstancedMesh) instances.push(object);
     if (object.geometry) geometries.add(object.geometry);

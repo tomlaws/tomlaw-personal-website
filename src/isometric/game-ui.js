@@ -541,11 +541,11 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
       const title = !winner ? 'It’s a draw.' : winner === 'human' ? 'You win.' : 'Computer wins.';
       const overlay = get('result-overlay');
       const card = overlay.querySelector('.result-card');
-      const glaze = winner ? playerColours[winner] : '#303039';
-      overlay.style.setProperty('--accent', winner ? glaze : 'var(--your-colour)');
+      const resultColour = winner ? playerColours[winner] : '#303039';
+      overlay.style.setProperty('--accent', winner ? resultColour : 'var(--your-colour)');
       card.classList.toggle('draw', !winner);
-      card.style.setProperty('--result-colour', glaze);
-      card.style.setProperty('--result-ink', usesDarkInk(glaze) ? '#18191e' : '#fffdf8');
+      card.style.setProperty('--result-colour', resultColour);
+      card.style.setProperty('--result-ink', usesDarkInk(resultColour) ? '#18191e' : '#fffdf8');
       get('result-title').textContent = title;
       get('result-detail').textContent = !winner ? 'Evenly matched, cube for cube.' : winner === 'human' ? 'The arena is yours.' : 'The computer claimed the arena.';
       get('result-human-score').textContent = scores.human;

@@ -4,12 +4,12 @@ import { createFlames } from '../src/isometric/flame-envelope.js';
 import { createFireGlow } from '../src/isometric/fire-glow.js';
 import { createFireSpreadEffects } from '../src/isometric/fire-spread-effects.js';
 import { uniform } from 'three/tsl';
-import { ceramicMaterial, stainRadius } from '../src/isometric/ceramic.js';
+import { createCubeMaterial, stainRadius } from '../src/isometric/cube-material.js';
 
-const atlas = new Texture(), glaze = new Texture();
+const atlas = new Texture(), grainTexture = new Texture();
 const preview = { number: uniform(5), colour: uniform(new Color('#4477ff')), heat: uniform(1) };
 for (const params of [undefined, preview]) {
-  const surface = ceramicMaterial(atlas, glaze, { preview: params });
+  const surface = createCubeMaterial(atlas, grainTexture, { preview: params });
   assert.ok(surface.colorNode && surface.roughnessNode && surface.normalNode);
   if (!params) assert.ok(surface.emissiveNode, 'Arena cubes receive reflected fire light');
   assert.equal(surface.transparent, false, 'Neutral, painted and fire cubes are opaque');
@@ -17,7 +17,7 @@ for (const params of [undefined, preview]) {
   surface.dispose();
 }
 atlas.dispose();
-glaze.dispose();
+grainTexture.dispose();
 for (const origin of [null, {x: .5, y: .1, z: -.25}, {x: -.5, y: .5, z: .5}]) {
   assert.ok(stainRadius(0, origin) < -.16, 'The leading edge starts outside the cube');
   assert.ok(stainRadius(1, origin) > Math.sqrt(3) + .16, 'The ink reaches the farthest corner');

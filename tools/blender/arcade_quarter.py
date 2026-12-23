@@ -217,7 +217,7 @@ def rail_system():
         b.cylinder('Overhead mast shoe',(x,22.10,.95),.24,.3,'Gunmetal',16)
         b.tube('Overhead cantilever',[(x,22.10,6.62),(x,19.88,6.62)],.072,'Oxidized metal')
         b.tube('Overhead diagonal stay',[(x,22.10,6.92),(x,20.15,6.62)],.037,'Gunmetal')
-        for y in [21.72,21.82,21.92]:b.cylinder('Overhead porcelain insulator',(x,y,6.62),.115,.06,'Pale ceramic',16,(math.pi/2,0,0))
+        for y in [21.72,21.82,21.92]:b.cylinder('Overhead line insulator',(x,y,6.62),.115,.06,'Pale ceramic',16,(math.pi/2,0,0))
         b.tube('Overhead registration arm',[(x,20.0,6.62),(x,20.0,6.16),(x+.16,20,6.05)],.036,'Copper')
     b.tube('Metro continuous contact wire',[(-26.0,20,WIRE_Z),(26.0,20,WIRE_Z)],.033,'Copper')
     for a,c in [(-25,0),(0,25)]:

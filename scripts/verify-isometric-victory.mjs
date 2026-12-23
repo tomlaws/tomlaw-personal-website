@@ -36,7 +36,7 @@ assert.equal(neutralSpread.progressFor(neutralDraw[0]), 0, 'The victory stain st
 neutralSpread.update(.275);
 assert.ok(neutralSpread.progressFor(neutralDraw[0]) > 0 && neutralSpread.progressFor(neutralDraw[0]) < 1, 'The victory wave progressively fills neutral cubes');
 neutralSpread.update(1.3);
-assert.ok(neutralDraw.every(cube => neutralSpread.progressFor(cube) === 1 && cube.userData.player === null), 'Victory paints the porcelain without changing ownership');
+assert.ok(neutralDraw.every(cube => neutralSpread.progressFor(cube) === 1 && cube.userData.player === null), 'Victory paints neutral cubes without changing ownership');
 assert.equal(neutralSpread.progressFor(fallen), 0, 'Off-arena cubes are excluded from the victory wave');
 assert.ok(!neutralDraw[0].userData.colour.equals(neutralDraw[1].userData.colour), 'a scoreless draw still shares both colours');
 const fireworkColours = [];

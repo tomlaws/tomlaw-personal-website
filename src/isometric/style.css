@@ -70,7 +70,7 @@ body::before {
   --computer-colour: #ffad85;
   --ink: #25262c;
   --muted: #655f59;
-  --porcelain: linear-gradient(158deg, #fffdf7 3%, #f6f1e8 54%, #ebe4d9);
+  --panel-background: linear-gradient(158deg, #fffdf7 3%, #f6f1e8 54%, #ebe4d9);
   --rim: inset 0 2px 1px #ffffffec, inset 0 -2px 3px #6b54421c;
   --well: inset 0 2px 3px #38241126, 0 1px 0 #ffffffeb;
   color: var(--ink);
@@ -95,7 +95,7 @@ body::before {
   min-width: 0;
   border-radius: var(--corner);
   height: 84px;
-  background: var(--porcelain);
+  background: var(--panel-background);
   box-shadow: var(--rim), 0 5px #b9b1a6, 0 10px 16px #07060740;
 }
 .player-card {
@@ -321,7 +321,7 @@ body::before {
   gap: 5px;
   padding: 6px 9px;
   border-radius: 10px;
-  background: var(--porcelain);
+  background: var(--panel-background);
   box-shadow: var(--rim), 0 3px #b1a89d, 0 6px 10px #0003;
   font: 700 clamp(11px, 2vw, 14px)/1 var(--display);
   white-space: nowrap;
@@ -410,7 +410,7 @@ body::before {
   box-sizing: border-box;
   padding: 32px 36px 36px;
   border-radius: 32px;
-  background: var(--porcelain);
+  background: var(--panel-background);
   box-shadow: var(--rim), 0 8px #b7ada0, 0 12px 3px #0002, 0 26px 46px #0004;
 }
 .setup-card h1 { margin: 0; font: 700 clamp(30px, 6vw, 40px)/1.06 var(--display); letter-spacing: -.025em; }
