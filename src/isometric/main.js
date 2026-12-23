@@ -7,6 +7,8 @@ import { CAMERA_TARGET_Y, aimedThrow, arenaFraming, arenaSwipeTarget, ballisticV
 import { PREVIEW_INTERVAL } from './trajectory.js';
 import { createGameUI } from './game-ui.js';
 import { createTakeoverEffects } from './takeover-effects.js';
+import { createFlames } from './flame-envelope.js';
+import { createFireGlow } from './fire-glow.js';
 import { createFireSpreadEffects } from './fire-spread-effects.js';
 import { ceramicMaterial, createGlazeTexture, stainRadius } from './ceramic.js';
 import { impactMarker } from './impact-marker.js';
@@ -118,12 +120,15 @@ function createScene() {
   const atlas = createNumberAtlas();
   const glaze = createGlazeTexture();
   scene.userData.glaze = glaze;
-  const pulse = uniform(1);
-  const material = ceramicMaterial(atlas, glaze, pulse);
+  const fireGlow = createFireGlow(scene);
+  const flames = createFlames(scene, geometry);
+  const material = ceramicMaterial(atlas, glaze, { fireLight: fireGlow.emission });
   const launcherNumber = uniform(simulation.readyNumber);
   const launcherColour = uniform(simulation.readyColour.clone());
   const launcherHeat = uniform(0);
-  const launcherMaterial = ceramicMaterial(atlas, glaze, pulse, { number: launcherNumber, colour: launcherColour, heat: launcherHeat });
+  const launcherMaterial = ceramicMaterial(atlas, glaze, {
+    preview: { number: launcherNumber, colour: launcherColour, heat: launcherHeat },
+  });
   const launcher = new THREE.Mesh(geometry, launcherMaterial);
   scene.add(launcher);
   const handColour = uniform(new THREE.Color('#ffffff'));
@@ -132,7 +137,7 @@ function createScene() {
     const number = uniform(0);
     const brightness = uniform(.78);
     const heat = uniform(0);
-    const previewMaterial = ceramicMaterial(atlas, glaze, pulse, { number, colour: previewColour.mul(brightness), heat });
+    const previewMaterial = ceramicMaterial(atlas, glaze, { preview: { number, colour: previewColour.mul(brightness), heat } });
     const mesh = new THREE.Mesh(geometry, previewMaterial);
     mesh.scale.setScalar(.7);
     mesh.visible = false;
@@ -215,7 +220,7 @@ function createScene() {
     const rewardingComputer = reward && match.state.player === 'computer';
     const showAvailableHand = Boolean(!victory && (showHand || rewardingHuman || handVisibility.value > 0));
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    pulse.value = reducedMotion ? 1 : 1.15 + .24 * Math.sin(time * .008);
+    flames.begin(reducedMotion ? 0 : time * .001);
     if (takeoverEffects.active) takeoverEffects.update(time, reducedMotion);
     const rewardAge = reward ? time - reward.startedAt : 0;
     const emberProgress = reducedMotion ? 1 : THREE.MathUtils.clamp((rewardAge - 130) / 420, 0, 1);
@@ -259,9 +264,11 @@ function createScene() {
         if (candidate > intensity) { intensity = candidate; spillColour.copy(source.colour); }
       }
       colour.lerp(spillColour, intensity);
-      const heat = state.ownWave?.fire && state.ownWave.remaining > 0 ? 1
-        : state.pendingWave?.fire ? .6 * Math.sin(Math.PI * state.progress) : 0;
-      inkFinish.setXYZW(index, colour.r, colour.g, colour.b, victorySpread ? 0 : heat);
+      const burning = !victory && state.ownWave?.fire && state.ownWave.remaining > 0;
+      if (burning || (!victory && !reducedMotion && state.pendingWave?.fire)) {
+        flames.add(transform.position, transform.quaternion, burning ? state.colour : state.targetColour);
+      }
+      inkFinish.setXYZW(index, colour.r, colour.g, colour.b, burning ? 1 : 0);
       numbers.setX(index, state.number);
       takeoverEffects.glow(body, time, takeoverGlow, reducedMotion || Boolean(victorySpread));
       takeoverColours.setXYZ(index, takeoverGlow.r, takeoverGlow.g, takeoverGlow.b);
@@ -276,6 +283,7 @@ function createScene() {
     launcherNumber.value = simulation.readyNumber;
     launcherColour.value.copy(simulation.readyColour);
     launcherHeat.value = simulation.readyFire ? 1 : 0;
+    if (simulation.readyFire) flames.preview(launcher, simulation.readyColour);
     let rewardTarget;
     if (showAvailableHand) {
       const hand = match.state.humanHand;
@@ -300,6 +308,7 @@ function createScene() {
         preview.brightness.value = .78 + .22 * centreWeight + (rewarded ? .4 * rewardPulse : 0);
         preview.mesh.position.copy(base).addScaledVector(cameraRight, offset * step * pixelsToWorld);
         preview.heat.value = cube.fire && (!rewarded || emberProgress >= 1) ? 1 : 0;
+        if (preview.heat.value) flames.preview(preview.mesh, handColour.value);
         const target = { x: centre.x + offset * step, y: centre.y };
         if (rewarded) rewardTarget = target;
         return target;
@@ -319,15 +328,18 @@ function createScene() {
       opponentPreview.mesh.rotation.y = -orbitAngle;
       opponentPreview.mesh.scale.setScalar(scale);
       opponentPreview.heat.value = emberProgress >= 1 ? 1 : 0;
+      if (opponentPreview.heat.value) flames.preview(opponentPreview.mesh, opponentPreviewColour.value);
       rewardTarget = screenPosition(opponentPreview.mesh.position);
     }
     ui.positionRewardEmber(rewardTarget, emberProgress);
+    flames.end();
     fireSpreadEffects.update(simulation.bodies, camera, reducedMotion || Boolean(victory));
+    fireGlow.update(simulation.bodies, camera, time * .001, reducedMotion || Boolean(victory));
   }
-  return { scene, camera, key, sync, launcher, columnFadeStart, columnFadeEnd, platformMaterial, takeoverEffects };
+  return { scene, camera, key, sync, launcher, columnFadeStart, columnFadeEnd, platformMaterial, takeoverEffects, fireGlow };
 }
 
-let { scene, camera, key, sync, launcher, columnFadeStart, columnFadeEnd, platformMaterial, takeoverEffects } = createScene();
+let { scene, camera, key, sync, launcher, columnFadeStart, columnFadeEnd, platformMaterial, takeoverEffects, fireGlow } = createScene();
 const neutralColumn = new THREE.Color(NEUTRAL_COLUMN_COLOUR);
 const targetColumn = neutralColumn.clone();
 let sceneDisposed = false;
@@ -470,7 +482,7 @@ function animate(timestamp) {
       ui.showFallCue(point.x, point.y, playerColours[owner]);
     });
   } else fallCueTracker.clear();
-  if (takeoverEffects.active) needsRender = true;
+  if (takeoverEffects.active || fireGlow.active) needsRender = true;
   if (handMotion.active && Math.abs(handMotion.target - handMotion.value) > .001) {
     handMotion.value += (handMotion.target - handMotion.value) * (1 - Math.exp(-12 * Math.min(delta, .1)));
     if (Math.abs(handMotion.target - handMotion.value) <= .001) handMotion.value = handMotion.target;
@@ -866,7 +878,7 @@ function freshCanvas() {
   canvas = next;
   // A fresh scene also clears the shadow nodes cached by the previous GPU backend.
   gesture = undefined;
-  ({ scene, camera, key, sync, launcher, columnFadeStart, columnFadeEnd, platformMaterial, takeoverEffects } = createScene());
+  ({ scene, camera, key, sync, launcher, columnFadeStart, columnFadeEnd, platformMaterial, takeoverEffects, fireGlow } = createScene());
   sceneDisposed = false;
 }
 
