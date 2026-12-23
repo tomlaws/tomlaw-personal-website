@@ -1,15 +1,14 @@
 import { sparkArrivalOffset } from './spark-timing.js';
 
 // Each firefly lands as its corresponding point is credited.
-export function flySpark(root, target, origin, colour, duration, amount = 1, progress = 0, canWrap = true) {
-  const count = Number.isFinite(amount) ? Math.max(0, Math.floor(amount)) : 0;
-  if (duration <= 0 || !origin || !count) return;
+export function flySpark(root, target, origins, colour, duration, progress = 0, canWrap = true) {
+  if (duration <= 0 || !origins.length) return;
   const bounds = target.getBoundingClientRect();
   if (!bounds.width || !bounds.height) return;
-  const start = { x: Math.max(12, Math.min(window.innerWidth - 12, origin.x)),
-    y: Math.max(12, Math.min(window.innerHeight - 12, origin.y)) };
   const slots = Array.from(target.querySelectorAll('.fire-progress-pips i'));
-  for (let index = 0; index < count; index++) {
+  for (const [index, origin] of origins.entries()) {
+    const start = { x: Math.max(12, Math.min(window.innerWidth - 12, origin.x)),
+      y: Math.max(12, Math.min(window.innerHeight - 12, origin.y)) };
     const position = Math.max(0, Math.floor(progress)) + index;
     const slotIndex = slots.length ? (canWrap ? position % slots.length : Math.min(position, slots.length - 1)) : 0;
     const slotBounds = slots[slotIndex]?.getBoundingClientRect() ?? bounds;
@@ -22,7 +21,7 @@ export function flySpark(root, target, origin, colour, duration, amount = 1, pro
     firefly.setAttribute('aria-hidden', 'true');
     firefly.style.setProperty('--spark-flight-colour', colour);
     root.append(firefly);
-    const spread = (index - (count - 1) / 2) * 15;
+    const spread = (index - (origins.length - 1) / 2) * 15;
     const transform = (t, scale) => {
       const arc = t === 1 ? 0 : Math.sin(Math.PI * t);
       const x = start.x + dx * t - dy / distance * spread * arc;

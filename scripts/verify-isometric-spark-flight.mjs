@@ -18,7 +18,7 @@ const slots = Array.from({ length: 8 }, (_, index) => ({
 }));
 const target = { getBoundingClientRect: () => ({ left: 20, top: 100, width: 120, height: 8 }),
   querySelectorAll: () => slots };
-flySpark(root, target, { x: 500, y: 900 }, '#55dd99', 800, 4, 2);
+flySpark(root, target, Array(4).fill({ x: 500, y: 900 }), '#55dd99', 800, 2);
 assert.equal(root.children.length, 4, 'Each unused point creates one firefly');
 const particle = root.children[0];
 assert.equal(particle['aria-hidden'], 'true');
@@ -35,16 +35,19 @@ for (const [index, item] of root.children.entries()) {
 }
 await Promise.resolve();
 assert.ok(root.children.every(item => item.removed), 'Temporary fireflies are removed after arrival');
-flySpark(root, target, { x: 1, y: 1 }, '#fff', 800, 4, 6, true);
+const sources = [{ x: 1, y: 1 }, { x: 1, y: 1 }, { x: 145, y: 170 }, { x: 270, y: 180 }];
+flySpark(root, target, sources, '#fff', 800, 6, true);
+assert.ok(created[6].frames[0].transform.includes('145px, 170px'), 'Big Hit spark starts at its own badge');
+assert.ok(created[7].frames[0].transform.includes('270px, 180px'), 'Landing spark starts at its own badge');
 assert.deepEqual(root.children.slice(4).map(item => item.frames.at(-1).transform.match(/translate3d\(([^,]+)/)[1]),
   ['115px', '130px', '25px', '40px'], 'Overflow targets the start of the next meter');
 assert.deepEqual(root.children.slice(4).map(item => item.options.delay), [0, 120, 500, 620],
   'Overflow fireflies wait while the full meter is displayed');
-flySpark(root, target, { x: 1, y: 1 }, '#fff', 800, 3, 7, false);
+flySpark(root, target, sources.slice(1), '#fff', 800, 7, false);
 assert.ok(root.children.slice(8).every(item => item.frames.at(-1).transform.includes('130px, 104px')),
   'Without an eligible fire cube, overflow stays at the full meter');
-flySpark(root, target, { x: 1, y: 1 }, '#fff', 0, 6);
-flySpark(root, target, { x: 1, y: 1 }, '#fff', 800, 0);
+flySpark(root, target, sources, '#fff', 0);
+flySpark(root, target, [], '#fff', 800);
 assert.equal(created.length, 11, 'Reduced motion and zero unused points create no fireflies');
 delete globalThis.window; delete globalThis.document;
 console.log('Spark flight: colour, viewport clamping, target position, reduced motion and cleanup passed.');

@@ -95,7 +95,7 @@ assert.equal(takeovers.length, 2, 'Each completed opposing capture triggers one 
 assert.equal(game.state.fullSpread, true);
 const reward = game.state.reward;
 assert.equal(reward, null, 'Colouring does not unlock fire');
-assert.equal(game.state.fireProgress.human, 0, 'Colouring does not advance Spark');
+assert.equal(game.state.fireProgress.human, 0, 'Big Hit spark waits for settlement');
 assert.deepEqual(game.state.humanHand, originalHand);
 victims[0].position.x = 20;
 tick(7);
@@ -124,6 +124,7 @@ simulation.shotLanded = true;
 tick(12);
 assert.equal(simulation.active, true, 'Fallen cubes are still descending');
 assert.equal(game.state.shotLanded, true);
+assert.equal(game.state.fireProgress.human, 2, 'One Big Hit and one landing, regardless of excess captures');
 assert.equal(game.state.count, 8);
 assert.deepEqual(game.state.scores, {human:8, computer:0});
 tick(12 + TURN_SETTLE_MS);
@@ -214,7 +215,7 @@ for (const player of ['human', 'computer']) for (const knockoutFirst of [false, 
     conversions.push({ player, previousPlayer: null, body, shotId: 17 });
   }
   testGame.tick(MATCH_INTRO_MS + 4);
-  assert.equal(testGame.state.fireProgress[player], 0, 'Mixed captures do not advance Spark');
+  assert.equal(testGame.state.fireProgress[player], 0, 'Bonus sparks wait for settlement');
   assert.equal(testGame.state.reward, rewardBeforeCaptures, 'Captures do not grant a reward');
   const progressReward = testGame.state.reward;
   for (const body of neutrals.slice(5, 7)) {

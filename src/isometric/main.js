@@ -737,11 +737,11 @@ function startMatch(humanColour) {
   match = createMatch({ simulation, humanColour, computerColour, difficulty: Math.min(2, Math.floor(winStreak / 2)),
     onAutomaticThrow: automaticThrow,
     sparkTransferDuration: () => window.matchMedia('(prefers-reduced-motion: reduce)').matches || !Element.prototype.animate ? 0 : SPARK_TRANSFER_MS,
-    onSparkTransfer({ player, origin, duration, amount, progress, canWrap }) {
-      const fallback = player === 'computer'
+    onSparkTransfer({ player, origin, duration, unused, bonuses, progress, canWrap }) {
+      const position = origin ?? (player === 'computer'
         ? opponentLauncherPosition(viewTop, cameraTargetY, launchMargin, orbitAngle)
-        : launcherPosition(viewTop, cameraTargetY, playerLaunchMargin, orbitAngle);
-      ui.flySpark(player, screenPosition(origin ?? fallback), duration, amount, progress, canWrap);
+        : launcherPosition(viewTop, cameraTargetY, playerLaunchMargin, orbitAngle));
+      ui.flySpark({ player, origin: screenPosition(position), duration, unused, bonuses, progress, canWrap });
     },
     onKnockout(body, now) {
       if (!simulation.bodies.includes(body) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -773,7 +773,7 @@ function startMatch(humanColour) {
         document.body.style.setProperty('--leader-colour', leader ? playerColours[leader] : '#808080');
         document.body.style.setProperty('--leader-opacity', leader ? '.32' : '0');
       }
-      const uiState = `${state.phase}:${state.player}:${state.round}:${Math.ceil(state.remaining)}:${state.count}:${state.shotContacted}:${state.shotLanded}:${state.fullSpread}:${state.bigHit}:${state.takeovers}:${state.knockouts}:${state.reward?.number}:${state.reward?.startedAt}:${state.scores.human}:${state.scores.computer}:${state.fireProgress.human}:${state.fireProgress.computer}:${state.selectedIndex}:${state.humanHand.length}`;
+      const uiState = `${state.phase}:${state.player}:${state.round}:${Math.ceil(state.remaining)}:${state.count}:${state.shotContacted}:${state.shotLanded}:${state.bigHit}:${state.takeovers}:${state.knockouts}:${state.reward?.number}:${state.reward?.startedAt}:${state.scores.human}:${state.scores.computer}:${state.fireProgress.human}:${state.fireProgress.computer}:${state.selectedIndex}:${state.humanHand.length}`;
       if (uiState !== lastMatchUi) { lastMatchUi = uiState; ui.update(state); }
       const ready = `${state.phase}:${state.player}:${simulation.readyNumber}:${simulation.readyFire}:${state.selectedIndex}:${state.humanHand.length}:${state.reward?.number}`;
       if (ready !== lastReadyCube) { lastReadyCube = ready; needsRender = true; }

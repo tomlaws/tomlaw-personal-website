@@ -137,6 +137,7 @@ function resultScore(side, name) {
 
 export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
   onHandDragStart = () => true, onHandDragMove = () => {}, onHandDragEnd = () => {} }) {
+  const sparkBonus = '<b>+1 <span aria-hidden="true">✦</span><span class="screen-reader-only"> spark</span></b>';
   const root = document.createElement('div');
   root.className = 'game-ui';
   root.innerHTML = `
@@ -149,7 +150,12 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
     <div class="turn-cue" id="turn-cue" role="status" aria-live="polite" hidden>${cueTitle('YOUR TURN')}</div>
     <div class="shot-feedback" id="shot-feedback" aria-live="polite">
       <div class="gain" id="gain"></div>
-      <div class="shot-bonuses"><span class="shot-bonus takeover-bonus" id="takeover-bonus" hidden><span aria-hidden="true">✦</span> TAKEOVER! <b hidden></b></span><span class="shot-bonus knockout-bonus" id="knockout-bonus" hidden><span aria-hidden="true">↘</span> KNOCKOUT! <b hidden></b></span><span class="shot-bonus big-hit-bonus" id="big-hit-bonus" hidden><span aria-hidden="true">✶</span> BIG HIT!</span><span class="shot-bonus spread-bonus" id="full-spread-bonus" hidden><span aria-hidden="true">✦</span> FULL SPREAD!</span><span class="shot-bonus landing-bonus" id="landing-bonus" hidden><span aria-hidden="true">◆</span> LANDED! <b>+1</b></span></div>
+      <div class="shot-bonuses">
+        <span class="shot-bonus takeover-bonus" id="takeover-bonus" hidden><span aria-hidden="true">✦</span> TAKEOVER! <b hidden></b></span>
+        <span class="shot-bonus knockout-bonus" id="knockout-bonus" hidden><span aria-hidden="true">↘</span> KNOCKOUT! <b hidden></b></span>
+        <span class="shot-bonus big-hit-bonus" id="big-hit-bonus" hidden>BIG HIT! ${sparkBonus}</span>
+        <span class="shot-bonus landing-bonus" id="landing-bonus" hidden>LANDED! ${sparkBonus}</span>
+      </div>
       <span class="shot-bonus fire-unlocked" id="fire-unlocked-bonus" hidden><span aria-hidden="true">✧</span> CUBE IGNITED!</span>
     </div>
     <div class="reward-ember" id="reward-ember" aria-hidden="true" hidden></div>
@@ -439,12 +445,16 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
       updateBonus(id, active && count > 0, changed);
     }
     updateBonus(`${prefix}big-hit-bonus`, active && Boolean(shot.bigHit));
-    updateBonus(`${prefix}full-spread-bonus`, active && Boolean(shot.fullSpread));
     updateBonus(`${prefix}landing-bonus`, active && Boolean(shot.shotLanded));
   }
   return {
-    flySpark(player, origin, duration, amount, progress, canWrap) {
-      flySpark(root, get(`${player}-fire-progress`), origin, playerColours[player], duration, amount, progress, canWrap);
+    flySpark({ player, origin, duration, unused, bonuses, progress, canWrap }) {
+      const origins = Array(unused).fill(origin);
+      for (const bonus of bonuses) {
+        const badge = get(`${bonus}-bonus`).querySelector('b').getBoundingClientRect();
+        origins.push({ x: badge.left + badge.width / 2, y: badge.top + badge.height / 2 });
+      }
+      flySpark(root, get(`${player}-fire-progress`), origins, playerColours[player], duration, progress, canWrap);
     },
     showFallCue(x, y, colour) {
       const cue = document.createElement('span');
