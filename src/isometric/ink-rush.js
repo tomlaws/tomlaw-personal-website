@@ -1,12 +1,10 @@
 import * as THREE from 'three/webgpu';
 import { color, dFdx, dFdy, float, luminance, mix, normalWorld, positionGeometry,
   screenUV, smoothstep, texture, uniform, vec2 } from 'three/tsl';
-import { usesDarkInk } from './game-ui.js';
 import { CLIFF_DEPTH, PLATFORM_RADIUS, PLATFORM_SIZE } from './physics.js';
 
 export const COLUMN_COLOUR = '#332f50';
-const DARK_OUTLINE = '#17152c';
-const LIGHT_OUTLINE = '#eeecff';
+const INK_BASE = '#17152c';
 const CHANGE_SECONDS = .48;
 const FACE_WIDTH = 1024;
 const MASK_HEIGHT = 768;
@@ -27,12 +25,7 @@ export function territoryShare({ human, computer }) {
   return human + computer ? human / (human + computer) : .5;
 }
 
-export function dripOutline(colour) {
-  return usesDarkInk(colour) ? DARK_OUTLINE : LIGHT_OUTLINE;
-}
-
-// Red stores paint, green the highlights, blue the outline.
-// Keeping the outline separate lets it change without tinting the drips.
+// Red stores paint, green the highlights, and alpha the coverage.
 function dripMask() {
   const canvas = document.createElement('canvas');
   canvas.width = faces.length * 512;
@@ -40,7 +33,6 @@ function dripMask() {
   const ctx = canvas.getContext('2d');
   const width = faces.length * FACE_WIDTH;
   ctx.scale(canvas.width / width, canvas.height / MASK_HEIGHT);
-  ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.moveTo(-20, -20);
@@ -66,9 +58,6 @@ function dripMask() {
   ctx.lineTo(width + 20, 195);
   ctx.lineTo(width + 20, -20);
   ctx.closePath();
-  ctx.lineWidth = 24;
-  ctx.strokeStyle = '#00f';
-  ctx.stroke();
   ctx.fillStyle = '#f00';
   ctx.fill();
   ctx.clip();
@@ -95,13 +84,12 @@ function dripMask() {
   return mask;
 }
 
-export function createInkColumn({ columnColour, outlineColour }) {
+export function createInkColumn({ columnColour }) {
   const material = new THREE.MeshPhysicalNodeMaterial({ roughness: .81, metalness: 0, specularIntensity: .23 });
   const mask = dripMask();
   const maskHeight = uniform(1);
   const handY = uniform(.9);
   const leader = uniform(columnColour);
-  const outline = uniform(outlineColour);
 
   const depth = float(CLIFF_DEPTH / 2).sub(positionGeometry.y);
   // Anchor the fade to the hand, even as the column turns or the safe area
@@ -126,8 +114,7 @@ export function createInkColumn({ columnColour, outlineColour }) {
   // Keep dark player colours readable without washing out brighter ones.
   const lift = smoothstep(.025, .28, luminance(leader)).oneMinus();
   const ink = leader.mul(lift.mul(.65).add(1.32)).add(lift.mul(.09));
-  const paint = mix(color(DARK_OUTLINE), outline, stamp.b)
-    .add(ink.mul(stamp.r)).add(color('#fff5c4').mul(stamp.g));
+  const paint = color(INK_BASE).add(ink.mul(stamp.r)).add(color('#fff5c4').mul(stamp.g));
   // Balance the overhead light across the rounded lip while keeping cast shadows.
   const exposure = normalWorld.y.max(0).mul(1.22).add(1);
   const behindHand = smoothstep(handY.sub(.13), handY.sub(.025), screenUV.y);
@@ -145,20 +132,12 @@ export function createInkColumn({ columnColour, outlineColour }) {
   };
 }
 
-function splash(side) {
-  return `<div class="ink-splash ${side}">
-    <svg viewBox="-130 -130 260 260" fill="currentColor" stroke="#21213b" stroke-linejoin="round" stroke-linecap="round">
-      <defs><path id="blot-${side}"
-        d="M-98 -126 Q-24 -110 -19 -105 C-6 -87 49 -89 26 -51 C17 -36 43 -36 64 -51 C94 -71 104 -35 72 -32 C42 -29 32 -9 64 -6 C88 -4 72 19 53 10 Q26 -3 28 19 C24 42 84 59 54 75 C36 86 28 47 14 51 Q4 53 8 82 C19 112 -7 117 -14 92 Q-31 65 -63 74 L-112 52Z"/></defs>
-      <use href="#blot-${side}" stroke-width="6" fill="#21213b" transform="translate(0 6)"/>
-      <use href="#blot-${side}" stroke-width="5"/>
-      <path fill="none" stroke="#fff8" stroke-width="5" d="M-2 -71 Q27 -61 13 -40 M44 -25Q53 -32 66 -35"/>
-      <g stroke-width="3">
-        <circle cx="104" cy="-55" r="7"/><circle cx="88" cy="28" r="5"/><circle cx="86" cy="88" r="11"/>
-        <circle cx="113" cy="71" r="4"/><circle cx="56" cy="-84" r="4"/>
-      </g>
+function droplets(side) {
+  return `<div class="ink-droplets ${side}">
+    <svg viewBox="-130 -130 260 260" fill="currentColor" stroke="#ffffffcc" stroke-width="2.1">
+      <circle cx="104" cy="-55" r="7"/><circle cx="88" cy="28" r="5"/><circle cx="86" cy="88" r="11"/>
+      <circle cx="113" cy="71" r="4"/><circle cx="56" cy="-84" r="4"/>
     </svg>
-    <i class="ink-burst"></i>
   </div>`;
 }
 
@@ -168,20 +147,20 @@ export function createInkRush() {
   root.setAttribute('aria-hidden', 'true');
   const stars = [[32, 38.6, 9], [72, 22.4, 15], [66, 24.4, 5], [6.4, 47.3, 6],
     [88, 49, 8], [44, 22.8, 6], [12.7, 83.7, 10], [93, 77.5, 15]];
-  root.innerHTML = splash('human') + splash('computer') + stars.map(([x, y, size]) =>
-    `<svg class="ink-star" style="left:${x}%;top:${y}%;width:${size * 2.8}px" viewBox="-14 -14 28 28">
-      <path fill="#fffbe1" stroke="#21213b" d="M0 -13 Q.75 -1.3 10 0 Q.75 1.3 0 13 Q-.75 1.3 -10 0 Q-.75 -1.3 0 -13Z"/>
+  root.innerHTML = `<div class="ink-light human"></div><div class="ink-light computer"></div>
+    <div class="ink-rays"></div>` + droplets('human') + droplets('computer') + stars.map(([x, y, size]) =>
+    `<svg class="ink-star" viewBox="-14 -14 28 28" style="left:${x}%;top:${y}%;width:${size * 2.8}px;
+      --period:${5 + Math.random() * 5}s;--phase:${-Math.random() * 10}s">
+      <path fill="#fffbe1" stroke="#ffffff80" d="M0 -13 Q.75 -1.3 10 0 Q.75 1.3 0 13 Q-.75 1.3 -10 0 Q-.75 -1.3 0 -13Z"/>
     </svg>`).join('');
   document.body.prepend(root);
   const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const columnColour = new THREE.Color(COLUMN_COLOUR);
   const from = columnColour.clone(), target = columnColour.clone();
-  const outlineColour = new THREE.Color(dripOutline(COLUMN_COLOUR));
-  const outlineFrom = outlineColour.clone(), outlineTarget = outlineColour.clone();
   let colours, share = .5, elapsed = CHANGE_SECONDS;
-  let leader = null, burstAnimation;
+  let leader = null;
   return {
-    columnColour, outlineColour,
+    columnColour,
     start(players) {
       colours = players;
       const { human, computer } = players;
@@ -196,21 +175,10 @@ export function createInkRush() {
       const next = ratio === .5 ? null : ratio > .5 ? 'human' : 'computer';
       if (next === leader) return;
       leader = next;
+      root.dataset.leader = leader ?? '';
       from.copy(columnColour);
-      const colour = leader ? colours[leader] : COLUMN_COLOUR;
-      target.set(colour);
-      outlineFrom.copy(outlineColour);
-      outlineTarget.set(dripOutline(colour));
+      target.set(leader ? colours[leader] : COLUMN_COLOUR);
       elapsed = 0;
-      burstAnimation?.cancel();
-      if (leader && !motion.matches) {
-        const burst = root.querySelector('.' + next + ' .ink-burst');
-        burstAnimation = burst.animate?.([
-          { transform: 'scale(.45)', opacity: 0 },
-          { transform: 'scale(1)', opacity: 1, offset: .26 },
-          { transform: 'scale(1.45)', opacity: 0 },
-        ], { duration: CHANGE_SECONDS * 1000, easing: 'ease-out' });
-      }
     },
     advance(delta) {
       if (elapsed >= CHANGE_SECONDS) return false;
@@ -218,7 +186,6 @@ export function createInkRush() {
       const t = elapsed / CHANGE_SECONDS;
       const progress = t * t * (3 - 2 * t);
       columnColour.lerpColors(from, target, progress);
-      outlineColour.lerpColors(outlineFrom, outlineTarget, progress);
       return true;
     },
     dispose() { root.remove(); },

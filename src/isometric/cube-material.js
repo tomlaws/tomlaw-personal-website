@@ -1,5 +1,5 @@
 import { CanvasTexture, MeshPhysicalNodeMaterial } from 'three/webgpu';
-import { attribute, bumpMap, float, mix, normalViewGeometry, normalWorld, positionGeometry, positionWorld, smoothstep, texture, uniform, uv, vec2, vec3 } from 'three/tsl';
+import { attribute, bumpMap, color, float, mix, normalViewGeometry, normalWorld, positionGeometry, positionWorld, smoothstep, texture, uniform, uv, vec2, vec3 } from 'three/tsl';
 
 export function createGrainTexture() {
   const tile = document.createElement('canvas');
@@ -39,16 +39,39 @@ function inkSurface(grain) {
   return {
     colour: mix(start.rgb, finish.rgb, coverage).mul(float(1).sub(wetEdge.mul(.23))),
     heat: finish.w.mul(coverage),
-    wetEdge,
+    wetEdge, coverage,
   };
 }
 
-export function createCubeMaterial(atlas, grainTexture, { preview, fireLight = vec3(0), arenaColour } = {}) {
+// The advancing ink replaces the frost and its transparency together. The
+// face highlights use the cube's own UVs, with no refraction render pass.
+function applyFrost(material, face, coverage) {
+  const line = smoothstep(.403, .498, face.x.max(face.y));
+  const rim = smoothstep(.04, .53, normalViewGeometry.z.abs()).oneMinus();
+  const edge = line.mul(.26).add(rim.mul(.30));
+  const shine = uv().x.add(uv().y.mul(.42));
+  const bands = smoothstep(.01, .13, shine.sub(.5).abs()).oneMinus()
+    .add(smoothstep(.008, .035, shine.sub(.69).abs()).oneMinus().mul(.55));
+  const top = normalWorld.y.max(0);
+  const frost = mix(color('#bbd2e6'), color('#fffdf8'), top.mul(.64).add(edge).clamp());
+  const opacity = float(.60).add(top.mul(.09)).add(edge).add(bands.mul(.043)).clamp();
+  const glint = vec3(.84, .95, 1).mul(edge.mul(.62).add(bands.mul(.035)).add(.055));
+  material.transparent = true;
+  material.depthWrite = false;
+  material.ior = 1.47;
+  material.colorNode = mix(frost, material.colorNode, coverage);
+  material.opacityNode = mix(opacity, 1, coverage);
+  material.roughnessNode = mix(.39, material.roughnessNode, coverage);
+  material.specularIntensityNode = mix(.92, material.specularIntensityNode, coverage);
+  material.emissiveNode = material.emissiveNode.add(glint.mul(coverage.oneMinus()));
+}
+
+export function createCubeMaterial(atlas, grainTexture, { preview, fireLight = vec3(0), arenaColour, frosted = false } = {}) {
   const number = preview?.number ?? attribute('cubeNumber', 'float');
   const mark = texture(atlas, vec2(uv().x.add(number).div(8), uv().y));
   const detail = texture(grainTexture, uv());
   const grain = detail.r.sub(.5);
-  const { colour, heat, wetEdge } = preview ?? inkSurface(grain);
+  const { colour, heat, wetEdge, coverage } = preview ?? inkSurface(grain);
   const material = new MeshPhysicalNodeMaterial({ map: atlas, roughness: .61, metalness: 0, specularIntensity: .32 });
   // Ground the lower edges without adding a screen-space occlusion pass.
   const contact = preview ? float(1) : smoothstep(-.05, .83, positionWorld.y).mul(.26).add(.74);
@@ -79,6 +102,7 @@ export function createCubeMaterial(atlas, grainTexture, { preview, fireLight = v
       material.colorNode = material.colorNode.mul(rim.mul(dark.oneMinus()).mul(.75).oneMinus());
       material.emissiveNode = material.emissiveNode.add(vec3(.13, .14, .19).mul(rim).mul(dark));
     }
+    if (frosted) applyFrost(material, face, coverage);
   }
   return material;
 }

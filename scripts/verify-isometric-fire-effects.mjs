@@ -12,10 +12,15 @@ for (const params of [undefined, preview]) {
   const surface = createCubeMaterial(atlas, grainTexture, { preview: params });
   assert.ok(surface.colorNode && surface.roughnessNode && surface.normalNode);
   if (!params) assert.ok(surface.emissiveNode, 'Arena cubes receive reflected fire light');
-  assert.equal(surface.transparent, false, 'Neutral, painted and fire cubes are opaque');
+  assert.equal(surface.transparent, false, 'Painted, launcher and fire cubes are opaque');
   assert.equal(surface.depthWrite, true);
   surface.dispose();
 }
+const neutral = createCubeMaterial(atlas, grainTexture, { frosted: true });
+assert.equal(neutral.transparent, true, 'Neutral glass blends with the arena behind it');
+assert.equal(neutral.depthWrite, false, 'Glass does not hide other transparent cubes');
+assert.ok(neutral.opacityNode && neutral.emissiveNode, 'Glass has variable opacity and edge light');
+neutral.dispose();
 atlas.dispose();
 grainTexture.dispose();
 for (const origin of [null, {x: .5, y: .1, z: -.25}, {x: -.5, y: .5, z: .5}]) {

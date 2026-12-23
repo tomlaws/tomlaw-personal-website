@@ -3,7 +3,7 @@
 
 :root {
   color-scheme: light;
-  background-color: #ffa044;
+  background-color: #211f38;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -22,11 +22,9 @@ html { height: 100dvh; }
 
 body {
   position: relative;
-  background:
-    repeating-conic-gradient(from 1.25deg at 50% 54%, #fff3ae45 0deg 6.9deg, transparent 6.9deg 15deg),
-    linear-gradient(#ffa044, #ffcc40, #ffe059, #ffa538);
+  background: #211f38;
 }
-.ink-rush, .ink-rush::before, .ink-rush::after {
+.ink-rush, .ink-rays, .ink-rush::after {
   position: absolute;
   inset: 0;
   pointer-events: none;
@@ -37,18 +35,42 @@ body {
   --right-ink: #ea536c;
   overflow: hidden;
 }
-.ink-rush::before {
+.ink-light {
+  position: absolute;
+  inset: -10% auto -10% 0;
+  width: 63%;
+  color: var(--left-ink);
+  background: radial-gradient(ellipse 80vw 95dvh at -12vw 44dvh,
+    color-mix(in srgb, currentColor 66%, #272444), transparent 92%);
+}
+.ink-light.computer {
+  left: auto;
+  right: 0;
+  scale: -1 1;
+  color: var(--right-ink);
+}
+.ink-rays {
+  background: radial-gradient(ellipse 52% 68% at 50% 63%, #1c19329c, transparent 95%);
+}
+.ink-rays::after {
   content: '';
-  background: radial-gradient(circle, #de622548 2.5px, transparent 2.9px) 0 0 / 9px 9px;
-  mask-image: radial-gradient(ellipse 54% 54% at 50% 54%, transparent 64%, black);
+  position: absolute;
+  left: 50%;
+  top: 56%;
+  translate: -50% -50%;
+  /* One 15-degree repeat needs only a small margin around the viewport. */
+  width: calc(100% + 15dvh);
+  height: calc(112% + 14vw);
+  background: repeating-conic-gradient(from -2deg, #fff7d60b 0deg 5deg, transparent 5.2deg 15deg);
 }
 .ink-rush::after {
   content: '';
-  background: radial-gradient(circle 43dvh at 50% 54%, #fffdcb, #ffee8100);
+  background: radial-gradient(circle, #ffffff1b 1.5px, transparent 1.9px) 0 0 / 8px 8px;
+  mask-image: radial-gradient(ellipse 57% 56%, transparent 50%, black);
 }
-.ink-star, .ink-splash { position: absolute; z-index: 1; translate: -50% -50%; }
+.ink-star, .ink-droplets { position: absolute; z-index: 1; translate: -50% -50%; }
 .ink-star { rotate: 14deg; }
-.ink-splash {
+.ink-droplets {
   width: min(403px, 46vw, 49dvh);
   aspect-ratio: 1;
   top: 27%;
@@ -57,29 +79,61 @@ body {
   color: var(--left-ink);
   transform: scale(calc(.54 + var(--share)));
 }
-.ink-splash.computer {
+.ink-droplets.computer {
   top: 36%;
   left: 100%;
   rotate: 198deg;
   color: var(--right-ink);
   transform: scale(calc(1.54 - var(--share)));
 }
-.ink-splash svg { width: 100%; display: block; }
-.ink-burst {
-  position: absolute;
-  inset: 24% 4% 24% 44%;
-  opacity: 0;
-  border-radius: 50%;
-  background: repeating-conic-gradient(#fffbe1 0 5deg, #21213b 5deg 8deg, transparent 8deg 36deg);
-  mask-image: radial-gradient(circle closest-side, transparent 64%, black 65%);
-}
+.ink-droplets svg { width: 100%; display: block; }
 @media (max-width: 600px) {
-  .ink-splash { width: min(213px, 55vw, 43dvh); }
+  .ink-droplets { width: min(213px, 55vw, 43dvh); }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .ink-splash { transition: transform .48s ease-in-out; }
-  .ink-splash svg { animation: ink-breathe 4.8s ease-in-out infinite alternate; }
-  .ink-splash.computer svg { animation-delay: -2s; }
+  .ink-light {
+    animation: ink-drift 24s ease-in-out -5s infinite, ink-light-breathe 8s ease-in-out infinite;
+  }
+  .ink-light.computer {
+    animation-duration: 29s, 10.5s;
+    animation-delay: -20s, -4s;
+  }
+  .ink-rush[data-leader="human"] .ink-light.human::after,
+  .ink-rush[data-leader="computer"] .ink-light.computer::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse 90% 46% at 0 43%, color-mix(in srgb, currentColor 65%, white), transparent);
+    opacity: 0;
+    animation: ink-lead-pulse 1.35s ease-out;
+  }
+  .ink-rays::after { animation: ink-turn 7.5s linear infinite; }
+  .ink-star { animation: ink-twinkle var(--period) ease-in-out var(--phase) infinite; }
+  .ink-droplets { transition: transform .48s ease-in-out; }
+  .ink-droplets svg { animation: ink-breathe 4.8s ease-in-out infinite alternate; }
+  .ink-droplets.computer svg { animation-delay: -2s; }
+}
+@keyframes ink-drift {
+  0%, 100% { transform: translateY(-7%); }
+  50% { transform: translateY(7%); }
+}
+@keyframes ink-light-breathe {
+  0%, 100% { opacity: .88; }
+  50% { opacity: 1; }
+}
+@keyframes ink-lead-pulse {
+  0%, 100% { opacity: 0; }
+  22% { opacity: .32; }
+}
+/* The 24 identical rays line up again every 7.5s, one revolution in 3 minutes. */
+@keyframes ink-turn {
+  from { transform: rotate(-7.5deg); }
+  to { transform: rotate(7.5deg); }
+}
+@keyframes ink-twinkle {
+  0%, 74%, 100% { opacity: .88; transform: scale(1); }
+  82% { opacity: .48; transform: scale(.78); }
+  90% { opacity: 1; transform: scale(1.18); }
 }
 @keyframes ink-breathe {
   from { transform: scale(.976) rotate(-1deg); }
@@ -87,7 +141,7 @@ body {
 }
 body:has(.game-overlay:not([hidden])) #isometric,
 .game-ui:has(.game-overlay:not([hidden])) > :not(.game-overlay) { visibility: hidden; }
-body:has(.game-overlay:not([hidden])) .ink-splash { transform: scale(.88); }
+body:has(.game-overlay:not([hidden])) .ink-droplets { transform: scale(.88); }
 
 #isometric {
   display: block;

@@ -107,9 +107,9 @@ function createScene() {
   scene.userData.grainTexture = grainTexture;
   const fireGlow = createFireGlow(scene);
   const flames = createFlames(scene, geometry);
-  const material = createCubeMaterial(atlas, grainTexture, {
-    fireLight: fireGlow.emission, arenaColour: inkRush.columnColour,
-  });
+  const lighting = { fireLight: fireGlow.emission, arenaColour: inkRush.columnColour };
+  const material = createCubeMaterial(atlas, grainTexture, lighting);
+  const frostMaterial = createCubeMaterial(atlas, grainTexture, { ...lighting, frosted: true });
   const launcherNumber = uniform(simulation.readyNumber);
   const launcherColour = uniform(simulation.readyColour.clone());
   const launcherHeat = uniform(0);
@@ -153,18 +153,11 @@ function createScene() {
   const transform = new THREE.Object3D();
   const colour = new THREE.Color();
   let capacity = Math.max(64, simulation.bodies.length);
-  let cubes;
-  let inkStart, inkFinish, inkOrigin, numbers;
-  let takeoverColours;
-  let contacts;
+  let solid, glass, contacts;
+  const viewDirection = new THREE.Vector3();
+  const glassOrder = [], depths = [];
 
-  function allocateBatches() {
-    if (cubes) {
-      scene.remove(cubes, contacts.mesh);
-      cubes.dispose();
-      cubes.geometry.dispose();
-      contacts.dispose();
-    }
+  function createBatch(name, surface) {
     const cubeGeometry = geometry.clone();
     function buffer(name, size) {
       const data = new THREE.InstancedBufferAttribute(new Float32Array(capacity * size), size);
@@ -172,19 +165,45 @@ function createScene() {
       cubeGeometry.setAttribute(name, data);
       return data;
     }
-    numbers = buffer('cubeNumber', 1);
-    takeoverColours = buffer('takeoverGlow', 3);
-    inkStart = buffer('inkStart', 4);
-    inkFinish = buffer('inkFinish', 4);
-    inkOrigin = buffer('inkOrigin', 3);
-    cubes = new THREE.InstancedMesh(cubeGeometry, material, capacity);
-    cubes.name = 'arena-cubes';
-    cubes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    cubes.castShadow = true;
-    cubes.receiveShadow = true;
-    cubes.frustumCulled = false;
-    cubes.count = 0;
-    scene.add(cubes);
+    const mesh = new THREE.InstancedMesh(cubeGeometry, surface, capacity);
+    mesh.name = name;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    mesh.count = 0;
+    scene.add(mesh);
+    const numbers = buffer('cubeNumber', 1);
+    const takeoverColours = buffer('takeoverGlow', 3);
+    const inkStart = buffer('inkStart', 4);
+    const inkFinish = buffer('inkFinish', 4);
+    const inkOrigin = buffer('inkOrigin', 3);
+    const buffers = [mesh.instanceMatrix, numbers, takeoverColours, inkStart, inkFinish, inkOrigin];
+    return {
+      mesh, numbers, takeoverColours, inkStart, inkFinish, inkOrigin,
+      upload() {
+        mesh.visible = mesh.count > 0;
+        if (!mesh.visible) return;
+        for (const data of buffers) data.needsUpdate = true;
+      },
+      dispose() {
+        scene.remove(mesh);
+        mesh.dispose();
+        cubeGeometry.dispose();
+      },
+    };
+  }
+
+  function allocateBatches() {
+    if (solid) {
+      solid.dispose();
+      glass.dispose();
+      scene.remove(contacts.mesh);
+      contacts.dispose();
+    }
+    solid = createBatch('arena-cubes', material);
+    glass = createBatch('neutral-glass-cubes', frostMaterial);
+    glass.mesh.renderOrder = 2; // After contact shadows and before fire effects.
     contacts = contactShadows(capacity, CUBE_SIZE, PLATFORM_SIZE);
     scene.add(contacts.mesh);
   }
@@ -222,28 +241,24 @@ function createScene() {
     launcher.visible = match?.state.phase === 'turn' && !handMoving;
     launcher.scale.setScalar(showHand ? Math.max(.001, handVisibility.value) : 1);
     if (launcher.visible && simulation.readyFire) fireSources.push({ position: launcher.position, colour: simulation.readyColour });
-    const positions = simulation.bodies.map((body, index) => {
-      const celebration = victory?.positions.get(body.handle);
-      let position = celebration && !victory.motionComplete
-        ? victory.motion?.get(body.handle) ?? victoryCube(victory.elapsed, celebration.index, celebration.position)
-        : body.translation();
+    function paintCube(batch, body, position, victoryInk) {
+      const { mesh, inkStart, inkOrigin, inkFinish, numbers, takeoverColours } = batch;
+      const index = mesh.count++;
       const state = body.userData;
-      if (activeLaunch && activeLaunch.id === state.shotId && !state.landed) {
-        position = displayedShotPoint(position, simulation.shotAge, activeLaunch.display, activeLaunch.origin);
-      }
-      const wave = reducedMotion ? undefined : victorySpread?.inkFor(body);
+      const wave = reducedMotion ? undefined : victoryInk;
       const capturing = !reducedMotion && state.pendingWave;
       const from = wave?.from ?? (capturing ? state.fromColour : state.colour);
       const origin = wave?.origin ?? (capturing ? state.inkOrigin : null);
-      const progress = wave?.progress ?? (capturing ? state.progress : 1);
+      const restingCoverage = batch === glass ? 0 : 1;
+      const progress = wave?.progress ?? (capturing ? state.progress : restingCoverage);
       colour.copy(wave?.target ?? (capturing ? state.targetColour : state.colour));
       inkStart.setXYZW(index, from.r, from.g, from.b, stainRadius(progress, origin));
       inkOrigin.setXYZ(index, origin?.x ?? 0, origin?.y ?? 0, origin?.z ?? 0);
       transform.position.copy(position);
       transform.quaternion.copy(position.rotation ?? body.rotation());
-      if (celebration && !position.rotation) transform.rotateOnAxis(celebrationAxis, position.spin);
+      if (position.spin) transform.rotateOnAxis(celebrationAxis, position.spin);
       transform.updateMatrix();
-      cubes.setMatrixAt(index, transform.matrix);
+      mesh.setMatrixAt(index, transform.matrix);
       let intensity = 0;
       for (const source of fireSources) {
         const distance = Math.hypot(position.x - source.position.x, position.y - source.position.y, position.z - source.position.z);
@@ -259,11 +274,38 @@ function createScene() {
       numbers.setX(index, state.number);
       takeoverEffects.glow(body, time, takeoverGlow, reducedMotion || Boolean(victorySpread));
       takeoverColours.setXYZ(index, takeoverGlow.r, takeoverGlow.g, takeoverGlow.b);
+    }
+
+    solid.mesh.count = glass.mesh.count = 0;
+    glassOrder.length = 0;
+    camera.getWorldDirection(viewDirection);
+    const positions = simulation.bodies.map((body, index) => {
+      const celebration = victory?.positions.get(body.handle);
+      let position = celebration && !victory.motionComplete
+        ? victory.motion?.get(body.handle) ?? victoryCube(victory.elapsed, celebration.index, celebration.position)
+        : body.translation();
+      const state = body.userData;
+      if (activeLaunch && activeLaunch.id === state.shotId && !state.landed) {
+        position = displayedShotPoint(position, simulation.shotAge, activeLaunch.display, activeLaunch.origin);
+      }
+      const victoryInk = victorySpread?.inkFor(body);
+      // Victory changes the visual ink without changing the final ownership.
+      if (state.player === null && !state.shotId && victoryInk?.progress !== 1) {
+        depths[index] = viewDirection.dot(position);
+        glassOrder.push(index);
+      } else {
+        paintCube(solid, body, position, victoryInk);
+      }
       return position;
     });
-    cubes.count = positions.length;
-    cubes.visible = cubes.count > 0;
-    for (const data of [cubes.instanceMatrix, numbers, takeoverColours, inkStart, inkFinish, inkOrigin]) data.needsUpdate = true;
+    // Three sorts meshes, not instances. Draw translucent cubes back to front.
+    glassOrder.sort((a, b) => depths[b] - depths[a]);
+    for (const index of glassOrder) {
+      const body = simulation.bodies[index];
+      paintCube(glass, body, positions[index], victorySpread?.inkFor(body));
+    }
+    solid.upload();
+    glass.upload();
     contacts.mesh.visible = !victory || victory.elapsed < 1.98;
     contacts.mesh.position.y = column.top;
     contacts.update(positions);
