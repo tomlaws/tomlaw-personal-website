@@ -13,7 +13,7 @@ const STEP = PROJECTILE_STEP;
 const SIMULATION_SPEED = 1.2;
 const GRAVITY = PROJECTILE_GRAVITY;
 const COLOUR_DURATION = .85;
-const NEUTRAL_COLOUR = new Color('#46535b');
+const NEUTRAL_COLOUR = new Color('#f2ede4');
 let initialization;
 
 // A separate world lets the celebration collide without changing match bodies
@@ -102,6 +102,7 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
   let readyPlayer = null;
   const colourEvents = [];
   let lastShotId = 0;
+  let shotStartedAt = -Infinity;
   let latestShotIds = [];
   const contactedShots = new Set();
   let readyNumber = 1 + Math.floor(random() * 6);
@@ -135,6 +136,7 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
       shotId,
       landed: generation === 0,
       pendingWave: null,
+      inkOrigin: null,
       spreadFrom: null,
       number,
       wave,
@@ -147,7 +149,7 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
     bodies.push(body);
   }
 
-  function launchInitial(viewTop) {
+  function launchInitial() {
     const angle = random() * 2 * Math.PI;
     const radius = (PLATFORM_SIZE / 2 - .9) * Math.sqrt(random());
     let targetX = Math.cos(angle) * radius;
@@ -169,7 +171,8 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
       vz = dz * (1.4 + random() * .7);
     }
     const downward = 7.5 + random() * 2.5;
-    const height = Math.max(12, (viewTop + 5) / Math.sqrt(2 / 3) + 1) + random() * 1.6;
+    // Identical deals should form the same pile on narrow and wide screens.
+    const height = 3 * PLATFORM_SIZE + random() * 1.6;
     const duration = (Math.sqrt(downward ** 2 + 2 * GRAVITY * (height - .5)) - downward) / GRAVITY;
     const travel = duration * (edgeLaunch ? .55 : 1);
     createBody({ x: targetX - vx * travel, y: height, z: targetZ - vz * travel },
@@ -178,6 +181,7 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
   }
 
   function launchThrow(request) {
+    shotStartedAt = elapsed - STEP;
     const { origin, impulse, colour, rotation, number, fire, player, shotId, generation } = request;
     createBody(origin, impulse, PROJECTILE_DAMPING, colour, generation, rotation, number, fire, player, shotId);
   }
@@ -211,6 +215,20 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
     });
   }
 
+  // Copy the local contact once, before either cube can roll away or despawn.
+  function inkContact(body, donor) {
+    let origin = null;
+    let depth = Infinity;
+    world.contactPair(body.collider(0), donor.collider(0), (manifold, flipped) => {
+      for (let i = 0; i < manifold.numContacts(); i++) {
+        if (manifold.contactDist(i) >= depth) continue;
+        depth = manifold.contactDist(i);
+        origin = flipped ? manifold.localContactPoint2(i) : manifold.localContactPoint1(i);
+      }
+    });
+    return origin;
+  }
+
   function spreadColour() {
     for (const body of bodies) {
       const state = body.userData;
@@ -221,6 +239,7 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
       if (state.progress >= 1 && state.pendingWave) {
         const wave = state.pendingWave;
         state.pendingWave = null;
+        state.inkOrigin = null;
         state.spreadFrom = null;
         wave.completed++;
         if (wave.owner.userData.ownWave === wave) wave.owner.userData.number = wave.total - wave.completed;
@@ -258,6 +277,7 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
       state.targetColour = source.targetColour;
       state.generation = source.generation;
       state.pendingWave = source.wave;
+      state.inkOrigin = inkContact(body, sourceBody);
       state.spreadFrom = source.wave.fire ? sourceBody : null;
       // Each throw shares one finite budget across every cube in its colour wave.
       state.wave = source.wave;
@@ -341,6 +361,7 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
     get readyFire() { return readyFire; },
     get shotContacted() { return contactedShots.has(lastShotId); },
     get shotId() { return lastShotId; },
+    get shotAge() { return elapsed - shotStartedAt; },
     get shotIds() { return [...latestShotIds]; },
     get shotLanded() { return shotLanded(lastShotId); },
     shotStatus(shotId) { return { contacted: contactedShots.has(shotId), landed: shotLanded(shotId) }; },
@@ -374,11 +395,11 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
     get active() {
       return !disposed && (queued.length > 0 || initialLaunched < CUBE_COUNT || bodies.some(body => !body.isSleeping() || body.userData.progress < 1));
     },
-    advance(delta, viewTop, timeScale = 1) {
+    advance(delta) {
       if (disposed) return false;
       // Allow up to nine fixed steps after a slow frame, so low frame rates do
       // not make throws crawl in slow motion while still bounding catch-up work.
-      accumulator += Math.min(Math.max(delta, 0) * SIMULATION_SPEED * timeScale, .15);
+      accumulator += Math.min(Math.max(delta, 0) * SIMULATION_SPEED, .15);
       let changed = false;
       while (accumulator >= STEP) {
         accumulator -= STEP;
@@ -388,13 +409,14 @@ export async function createFallingCubes(random = Math.random, { fireChance = .2
             const batch = queued.shift();
             if (batch.length === 2 && random() < .5) batch.reverse();
             for (const request of batch) launchThrow(request);
-          } else launchInitial(viewTop);
+          } else launchInitial();
           nextDrop = elapsed + .115 + .055 * random();
         }
         world.step(events);
         updateContacts();
         spreadColour();
-        const offscreenY = -(viewTop + 8) / Math.sqrt(2 / 3) - 2;
+        // Removing bodies at different times can change the solver’s ordering.
+        const offscreenY = -CLIFF_DEPTH / 2;
         for (let index = bodies.length - 1; index >= 0; index--) {
           if (bodies[index].translation().y < offscreenY) {
             removeBody(index);

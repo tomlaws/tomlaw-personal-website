@@ -141,7 +141,7 @@ export function chooseComputerShot(bodies, hand, difficulty = 0, random = Math.r
 }
 
 export function createMatch({ simulation, humanColour, computerColour, onChange, onFinish, onAutomaticThrow, onTakeover = () => {},
-  onSparkTransfer = () => {}, sparkTransferDuration = () => 0, random = Math.random, startingRandom = random, difficulty = 0, dealHands = createRandomHands }) {
+  onKnockout = () => {}, onSparkTransfer = () => {}, sparkTransferDuration = () => 0, random = Math.random, startingRandom = random, difficulty = 0, dealHands = createRandomHands }) {
   const colours = { human: humanColour, computer: computerColour };
   const decks = dealHands(random);
   const total = hand => hand.reduce((sum, cube) => sum + cube.number, 0);
@@ -221,7 +221,7 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
     if (!feedback.bigHit && feedback.count >= BIG_HIT_THRESHOLD) feedback.bigHit = true;
     feedback.shotContacted = simulation.shotStatus(id).contacted;
   }
-  function updateKnockouts(settled) {
+  function updateKnockouts(settled, now) {
     if (!watchedCubes.size) return;
     const present = new Set(simulation.bodies);
     for (const [body, owner] of watchedCubes) {
@@ -234,6 +234,7 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
       const shot = activeShots.find(candidate => candidate.player !== owner);
       if (!shot || body.userData.player !== owner || body.userData.pendingWave?.player === shot.player) continue;
       shot.feedback.knockouts++;
+      onKnockout(body, now);
     }
   }
   return {
@@ -271,7 +272,7 @@ export function createMatch({ simulation, humanColour, computerColour, onChange,
       const settled = (state.phase === 'preparing' || state.phase === 'settling') && simulation.arenaSettled;
       if (state.phase === 'settling') {
         for (const shot of activeShots) updateShot(shot, conversions, now);
-        updateKnockouts(settled);
+        updateKnockouts(settled, now);
       }
       if (state.phase === 'preparing' && settled) {
         state.phase = 'intro';

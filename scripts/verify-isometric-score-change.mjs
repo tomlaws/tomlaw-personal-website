@@ -30,13 +30,14 @@ const neutral = cube(null);
 const thrown = cube('human', false);
 let events = [];
 const takeovers = [];
+const splashes = [];
 const simulation = { active: false, arenaSettled: true, shotIds: [], shotContacted: false, shotLanded: false,
   bodies: [existing, ...captures, ...victims, neutral], setReadyColour() {}, setReadyCube(number) { this.number = number; },
   shotStatus() { return { contacted: this.shotContacted, landed: this.shotLanded }; }, drainColourEvents() { return events.splice(0); } };
 let dealIndex = 0;
 const game = createMatch({ simulation, humanColour: '#44ccff', computerColour: '#ff7755', startingRandom: () => 0,
   random: () => dealIndex < 16 ? ((dealIndex++ % 8 % 6) + .5) / 6 : 0,
-  onChange() {}, onFinish() {}, onAutomaticThrow() {}, onTakeover(event, now) { takeovers.push({ event, now }); } });
+  onChange() {}, onFinish() {}, onAutomaticThrow() {}, onKnockout(body) { splashes.push(body); }, onTakeover(event, now) { takeovers.push({ event, now }); } });
 game.tick(0);
 const tick = elapsed => game.tick(MATCH_INTRO_MS + elapsed);
 tick(0);
@@ -115,6 +116,7 @@ assert.equal(game.state.humanHand.filter(cube => cube.fire).length, 0);
 simulation.bodies.splice(simulation.bodies.indexOf(victims[1]), 1);
 tick(11);
 assert.equal(game.state.knockouts, 2, 'A removed rival cube is counted exactly once');
+assert.deepEqual(splashes, victims, 'Only confirmed opponent knockouts trigger pigment splashes');
 assert.equal(game.state.reward, knockoutReward, 'Multiple knockouts do not grant an upgrade');
 assert.equal(game.state.humanHand.filter(cube => cube.fire).length, 0);
 simulation.arenaSettled = true;
@@ -300,6 +302,13 @@ assert.equal(sparks.visible, false);
 effects.trigger(victim, 710);
 effects.update(720, true);
 assert.equal(effects.active, false, 'Reduced motion clears active particles');
+effects.splash(victim, 800);
+effects.update(910, false);
+assert.equal(sparks.count, 8, 'Knockouts reuse the bounded particle batch');
+effects.glow(victim, 910, output, false);
+assert.equal(output.getHex(), 0, 'A knockout does not trigger a capture pulse');
+effects.update(1500, false);
+assert.equal(effects.active, false);
 sparks.geometry.dispose();
 sparks.material.dispose();
 sparks.dispose();

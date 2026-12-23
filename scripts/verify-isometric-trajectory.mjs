@@ -3,7 +3,8 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { createFallingCubes } from '../src/isometric/physics.js';
 import { clampLaunchVelocity, predictTrajectory, PROJECTILE_DAMPING, PROJECTILE_GRAVITY, PROJECTILE_STEP } from '../src/isometric/trajectory.js';
 import { impactMarker } from '../src/isometric/impact-marker.js';
-import { ballisticVelocity, releasedAim } from '../src/isometric/throw-gesture.js';
+import { aimedThrow, arenaFraming, ballisticVelocity, displayedShotPoint, launcherPosition,
+  releasedAim, shotOrigin } from '../src/isometric/throw-gesture.js';
 import { clipAimPaths } from '../src/isometric/aim-path.js';
 
 await RAPIER.init();
@@ -54,8 +55,43 @@ assert.equal(releasedAim({ x: 0, y: 0, preview: displayed }, { x: 5, y: 5, time:
   'Release keeps the displayed trajectory even when finger speed changes');
 assert.equal(releasedAim({ x: 0, y: 0 }, { x: 1, y: 1, time: 1 }, origin, 800, .02), null, 'A tap still does not launch');
 
+// Project the same arena targets into each layout. Holding still and
+// flicking at the same arena-relative speed must both agree across screens.
+const viewports = [[1440, 900], [2560, 1440], [1024, 768], [844, 390, 0, 21],
+  [768, 1024], [600, 810], [390, 844], [430, 932, 62, 34], [320, 568], [320, 1000]];
+for (const rotation of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+  const origin = shotOrigin('human', rotation);
+  const computer = shotOrigin('computer', rotation);
+  assert.equal(origin.y, computer.y);
+  assert.ok(Math.hypot(origin.x + computer.x, origin.z + computer.z) < 1e-9);
+  for (const [x, y, z] of [[0, .8, 0], [3.8, 0, 3.8], [-3.8, .5, -3.8], [-3, .5, 3], [3, 2, -3]]) {
+    for (const speed of [0, 6]) {
+      let reference;
+      for (const [width, height, top, bottom] of viewports) {
+        const { viewTop, targetY, playerMargin } = arenaFraming(width, height, top, bottom);
+        const hand = launcherPosition(viewTop, targetY, playerMargin, rotation);
+        const scale = 2 * viewTop / height;
+        const start = { x: width / 2, y: height - playerMargin / scale, time: 0,
+          motion: [{ dx: 0, dy: -speed * .02 / scale, duration: 20, time: 500 }] };
+        const end = { x: width / 2 + (x - z) / Math.SQRT2 / scale,
+          y: height / 2 + (x + z - 2 * (y - targetY)) / Math.sqrt(6) / scale, time: 500 };
+        const velocity = aimedThrow(start, end, origin, height, scale, rotation, hand);
+        assert.ok(velocity, 'The whole arena is reachable from the hand');
+        reference ??= velocity;
+        for (const axis of ['x', 'y', 'z']) {
+          assert.ok(Math.abs(velocity[axis] - reference[axis]) < 1e-9,
+            `Equivalent aim has the same launch velocity at ${width}×${height}`);
+        }
+        const launch = displayedShotPoint(origin, 0, hand, origin);
+        assert.ok(Math.hypot(launch.x - hand.x, launch.z - hand.z) < 1e-9);
+        assert.equal(displayedShotPoint(centre, 1, hand, origin), centre, 'No visual correction at impact');
+      }
+    }
+  }
+}
+
 const simulation = await createFallingCubes(() => .5);
-for (let i = 0; i < 400; i++) simulation.advance(1 / 60, 7);
+for (let i = 0; i < 400; i++) simulation.advance(1 / 60);
 const impact = simulation.previewShot({ x: 0, y: 0, z: 0 }, { x: 0, y: 10, z: 0 });
 assert.ok(impact.hit && impact.points.length > 1 && impact.points.length < 76, 'The live arena terminates the preview');
 assert.ok(impact.points.at(-1).y >= .4, 'The preview stops at a cube or the arena surface');
@@ -71,7 +107,7 @@ for (const [sample, x, z, targetX, targetZ] of [
   [.2, -8, 8, 1, -1], [.2, -8, -8, -1, 1], [.2, 8, -8, 1, 1],
 ]) {
   const game = await createFallingCubes(() => sample);
-  for (let i = 0; i < 1000; i++) game.advance(1 / 60, 7);
+  for (let i = 0; i < 1000; i++) game.advance(1 / 60);
   const launch = { x, y: .8, z };
   const velocity = ballisticVelocity(launch, { x: targetX, y: 1, z: targetZ }, 1.4);
   const preview = game.previewShot(velocity, launch);
@@ -79,7 +115,7 @@ for (const [sample, x, z, targetX, targetZ] of [
   game.setReadyColour('#ff0000', 'human'); game.setReadyCube(3, false); game.addBlock(velocity, launch);
   let contact;
   for (let i = 0; i < 200; i++) {
-    game.advance(1 / 72, 7);
+    game.advance(1 / 72);
     const thrown = game.bodies.find(body => body.userData.shotId === game.shotId);
     if (thrown && game.shotStatus(game.shotId).contacted) { contact = thrown.translation(); break; }
   }

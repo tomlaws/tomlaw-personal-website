@@ -2,6 +2,7 @@ export const PROJECTILE_GRAVITY = 15;
 export const PROJECTILE_DAMPING = .2;
 export const PROJECTILE_MAX_SPEED = 18;
 export const PROJECTILE_STEP = 1 / 60;
+export const PREVIEW_INTERVAL = 2 * PROJECTILE_STEP;
 
 export function clampLaunchVelocity(velocity) {
   const speed = Math.hypot(velocity.x, velocity.y, velocity.z);

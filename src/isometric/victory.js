@@ -1,4 +1,4 @@
-import { Color, Vector3 } from 'three';
+import { Color, Quaternion, Vector3 } from 'three';
 import { isArenaCube } from './physics.js';
 
 export const VICTORY_DURATION = 5.7;
@@ -80,18 +80,25 @@ export function createVictorySpread(bodies, winner, colour) {
     const player = winner ?? (body.userData.player === 'human' || body.userData.player === 'computer'
       ? body.userData.player : humanDistance === computerDistance ? (index % 2 ? 'computer' : 'human')
         : humanDistance < computerDistance ? 'human' : 'computer');
-    return { body, from: body.userData.colour.clone(), target: targets[player],
+    // Start on the face nearest the wave source, respecting the resting rotation.
+    const origin = new Vector3().copy(player === 'human' ? humanOrigin : computerOrigin).sub(p);
+    if (body.rotation) origin.applyQuaternion(new Quaternion().copy(body.rotation()).invert());
+    const extent = Math.max(Math.abs(origin.x), Math.abs(origin.y), Math.abs(origin.z));
+    if (extent > 0) origin.multiplyScalar(.5 / extent);
+    else origin.set(0, .5, 0);
+    return { body, from: body.userData.colour.clone(), target: targets[player], origin, progress: 0,
       distance: player === 'computer' && !winner ? computerDistance : humanDistance };
   });
   const maxDistance = Math.max(1, ...entries.map(entry => entry.distance));
-  const progress = new Map();
+  const byBody = new Map(entries.map(entry => [entry.body, entry]));
   for (const entry of entries) entry.start = .1 + (SPREAD_END - FADE_DURATION - .1) * entry.distance / maxDistance;
   return {
-    progressFor(body) { return progress.get(body) ?? 0; },
+    progressFor(body) { return byBody.get(body)?.progress ?? 0; },
+    inkFor(body) { return byBody.get(body); },
     update(time) {
       for (const entry of entries) {
         const t = smooth((time - entry.start) / FADE_DURATION);
-        progress.set(entry.body, t);
+        entry.progress = t;
         if (t >= 1) entry.body.userData.colour.copy(entry.target);
         else entry.body.userData.colour.lerpColors(entry.from, entry.target, t);
       }

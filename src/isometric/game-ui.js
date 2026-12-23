@@ -1,7 +1,7 @@
 import { FIRE_COLOUR_THRESHOLD, MATCH_INTRO_MS, MATCH_ROUNDS, TURN_SECONDS } from './match.js';
 import { createScoreOdometer } from './score-odometer.js';
 import { createTurnCue } from './turn-cue.js';
-import { createCountdownBorder } from './countdown-border.js';
+import { createInkCountdown } from './ink-countdown.js';
 import { clipAimPaths } from './aim-path.js';
 import { createHudMotion } from './hud-motion.js';
 import { flySpark } from './spark-flight.js';
@@ -63,15 +63,91 @@ function cueTitle(label) {
     </div>`;
 }
 
+// The three faces follow the same ink as the player's cubes in the arena.
+const cubeOutline = 'M20 2Q24 0 28 2L44 11Q47 13 47 17V35Q47 39 44 41L28 50Q24 52 20 50L4 41Q1 39 1 35V17Q1 13 4 11Z';
+const inkCube = `<svg class="ink-cube" aria-hidden="true" viewBox="0 0 48 52">
+  <path fill="currentColor" d="${cubeOutline}"/>
+  <path fill="#fff" opacity=".26" d="M20 2Q24 0 28 2L44 11Q47 13 44 15L28 24Q24 26 20 24L4 15Q1 13 4 11Z"/>
+  <path fill="#121621" opacity=".22" d="M25 29Q25 26 28 25L44 16Q47 14 47 17V35Q47 39 44 41L28 50Q25 51 25 48Z"/>
+  <path fill="#17171f" opacity=".06" d="M23 29Q23 26 20 25L4 16Q1 14 1 17V35Q1 39 4 41L20 50Q23 51 23 48Z"/>
+</svg>`;
+
+function inkCountdown(side) {
+  return `<svg class="ink-countdown" id="${side}-countdown" viewBox="0 0 48 48" hidden>
+    <defs><clipPath id="${side}-vessel"><path d="${cubeOutline}"/></clipPath></defs>
+    <g transform="translate(4 2) scale(.84)">
+      <path d="${cubeOutline}" fill="#e7dfd2" stroke="#bdb3a4" stroke-width="1.6"/>
+      <g clip-path="url(#${side}-vessel)">
+        <g class="ink-level">
+          <path class="ink-wave" d="M-78 0q13 4 26 0t26 0 26 0 26 0 26 0 26 0V56H-78Z"
+            fill="currentColor" stroke="#ffffffb0" stroke-width="1.8"/>
+        </g>
+        <path d="M0 13L24 26L48 13V0H0Z" fill="white" opacity=".36"/>
+        <path d="M24 26L48 13V52H24Z" fill="#1d1d2a" opacity=".19"/>
+        <path d="M2 14L24 26L46 14M24 26V50" fill="none" stroke="#fff" opacity=".6" stroke-width="1.45"/>
+        <path d="M5 20V30M9 10L19 5" fill="none" stroke="#fff" stroke-width="2.8" opacity=".78" stroke-linecap="round"/>
+      </g>
+    </g>
+  </svg>`;
+}
+
+function playerCard(side, name) {
+  const opponent = side === 'computer';
+  return `<div class="player-card${opponent ? ' opponent' : ''}" id="${side}-card">
+    <div class="player-row">
+      <span class="player-emblem" aria-hidden="true">
+        ${inkCountdown(side)}
+        ${inkCube}
+      </span>
+      <span class="player-name">${name}<small id="${side}-hex"></small></span>
+      <strong id="${side}-score">0</strong>
+    </div>
+    <div class="fire-progress" id="${side}-fire-progress" role="progressbar"
+      aria-label="${opponent ? 'Computer' : 'Your'} progress to a fire cube"
+      aria-valuemin="0" aria-valuemax="${FIRE_COLOUR_THRESHOLD}" aria-valuenow="0">
+      <div class="fire-progress-pips" id="${side}-fire-pips" aria-hidden="true">${'<i></i>'.repeat(FIRE_COLOUR_THRESHOLD)}</div>
+    </div>
+    <span class="screen-reader-only" id="${side}-time" role="timer"></span>
+  </div>`;
+}
+
+const wordmark = `<div class="wordmark">Ink<span>Clash</span></div>`;
+const trophy = `<svg class="trophy" viewBox="0 0 180 122" fill="none" aria-hidden="true">
+  <ellipse cx="90" cy="113" rx="44" ry="5" fill="#362e2220"/>
+  <g stroke="currentColor" stroke-width="9" stroke-linejoin="round">
+    <path d="M62 27H33C33 55 48 63 69 63M118 27H147C147 55 132 63 111 63"/>
+    <path d="M90 73V99" stroke-width="14"/>
+  </g>
+  <path fill="currentColor" d="M53 14H127L123 48Q120 78 90 83Q60 78 57 48Z"/>
+  <path fill="#000" opacity=".15" d="M112 14H127L123 48Q120 78 90 83Q109 72 110 44Z"/>
+  <path stroke="#fff" opacity=".5" d="M65 28L67 44" stroke-linecap="round" stroke-width="5"/>
+  <rect x="47" y="9" width="86" height="15" rx="7" fill="currentColor"/>
+  <rect x="47" y="9" width="86" height="11" rx="6" fill="#fff" opacity=".25"/>
+  <path fill="var(--result-ink)" d="M90 30L96 41 108 43 99 52 101 64 90 58 79 64 81 52 72 43 84 41Z" stroke="var(--result-ink)" stroke-linejoin="round" stroke-width="2"/>
+  <path d="M76 90H104L118 106H62Z" fill="currentColor"/>
+  <rect x="57" y="100" width="66" height="14" rx="6" fill="#282931"/>
+  <rect x="57" y="100" width="66" height="9" rx="5" fill="#44464e"/>
+  <path stroke="currentColor" d="M12 45L20 49M21 79L31 75M168 45L160 49M159 79L149 75" stroke-width="5" stroke-linecap="round"/>
+  <path fill="#ed9831" d="M17 14Q26 14 26 4Q26 14 35 14Q26 14 26 24Q26 14 17 14M140 84Q151 84 151 72Q151 84 162 84Q151 84 151 96Q151 84 140 84"/>
+</svg>`;
+
+function resultScore(side, name) {
+  return `<div class="result-score ${side}">
+    <span class="result-player">${inkCube}${name}</span>
+    <strong id="result-${side}-score"></strong>
+    <small>CUBES</small>
+  </div>`;
+}
+
 export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
   onHandDragStart = () => true, onHandDragMove = () => {}, onHandDragEnd = () => {} }) {
   const root = document.createElement('div');
   root.className = 'game-ui';
   root.innerHTML = `
     <section class="match-bar" id="match-bar" hidden aria-label="Arena ownership">
-      <div class="player-group"><div class="player-card" id="human-card"><span class="player-dot" id="human-dot"></span><span class="player-name">YOU<small id="human-hex"></small></span><strong id="human-score">0</strong><span class="screen-reader-only" id="human-time" role="timer"></span><svg class="countdown-border" id="human-countdown" aria-hidden="true" hidden><rect width="100%" height="100%" rx="16" pathLength="100" /></svg></div><div class="fire-progress" id="human-fire-progress" role="progressbar" aria-label="Your progress to a fire cube" aria-valuemin="0" aria-valuemax="${FIRE_COLOUR_THRESHOLD}" aria-valuenow="0"><div class="fire-progress-pips" id="human-fire-pips" aria-hidden="true">${'<i></i>'.repeat(FIRE_COLOUR_THRESHOLD)}</div></div></div>
-      <div class="turn-status"><small class="round-label">ROUND</small><strong id="round-number">1</strong></div>
-      <div class="player-group opponent"><div class="player-card opponent" id="computer-card"><strong id="computer-score">0</strong><span class="player-name">COMPUTER<small id="computer-hex"></small></span><span class="player-dot" id="computer-dot"></span><span class="screen-reader-only" id="computer-time" role="timer"></span><svg class="countdown-border" id="computer-countdown" aria-hidden="true" hidden><rect width="100%" height="100%" rx="16" pathLength="100" /></svg></div><div class="fire-progress" id="computer-fire-progress" role="progressbar" aria-label="Computer progress to a fire cube" aria-valuemin="0" aria-valuemax="${FIRE_COLOUR_THRESHOLD}" aria-valuenow="0"><div class="fire-progress-pips" id="computer-fire-pips" aria-hidden="true">${'<i></i>'.repeat(FIRE_COLOUR_THRESHOLD)}</div></div></div>
+      ${playerCard('human', 'You')}
+      <div class="turn-status"><small class="round-label">Round</small><strong id="round-number">1</strong></div>
+      ${playerCard('computer', 'Computer')}
     </section>
     <div class="turn-cue" id="match-start" role="status" style="--turn-cue-duration:${MATCH_INTRO_MS}ms" hidden>${cueTitle('START')}</div>
     <div class="turn-cue" id="turn-cue" role="status" aria-live="polite" hidden>${cueTitle('YOUR TURN')}</div>
@@ -83,15 +159,64 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
     <div class="reward-ember" id="reward-ember" aria-hidden="true" hidden></div>
     <svg class="aim-guide" id="aim-guide" hidden aria-hidden="true"><path id="aim-path-halo" /><path id="aim-path" /><circle id="aim-end" r="3" /><g id="aim-impact" hidden><path id="aim-impact-halo" /><path id="aim-impact-ring" /><circle id="aim-impact-centre" r="3" /></g></svg>
     <div class="cube-hand" id="cube-hand" role="listbox" aria-label="Choose a cube to throw" hidden></div>
-    <div class="game-overlay" id="setup-overlay"><div class="setup-card"><p class="eyebrow">InkClash</p><h1>Pick your colour<span>.</span></h1><p class="colour-count"><strong>${VALID_COLOUR_COUNT.toLocaleString('en-US')}</strong> valid hex colours available</p><div class="picker-layout"><div class="wheel-wrap"><canvas id="colour-wheel" width="220" height="220" aria-label="Colour wheel; use the hex field for keyboard entry"></canvas><span id="wheel-marker"></span></div><div class="picker-controls"><label for="colour-value">YOUR COLOUR</label><div class="hex-control"><input id="colour-value" value="#55D8CA" spellcheck="false" maxlength="7" aria-label="Colour hex code"></div><label for="colour-brightness">BRIGHTNESS</label><input type="range" min="45" max="100" value="100" id="colour-brightness" aria-label="Colour brightness"></div></div><p id="colour-error" class="colour-error" role="alert" hidden>Choose a brighter colour so it’s distinct from the black cubes.</p><button id="start-game" type="button">LET’S PLAY <span>↗</span></button></div></div>
-    <div class="game-overlay" id="result-overlay" hidden><div class="setup-card result-card" role="dialog" aria-modal="true" aria-labelledby="result-title"><h1 id="result-title"></h1><p class="result-detail" id="result-detail"></p><div class="result-scores" aria-label="Final arena ownership"><div class="result-score"><span class="result-player"><i id="result-human-dot"></i>YOU</span><strong id="result-human-score"></strong><small>CUBES</small></div><span class="result-divider" aria-hidden="true">/</span><div class="result-score"><span class="result-player"><i id="result-computer-dot"></i>COMPUTER</span><strong id="result-computer-score"></strong><small>CUBES</small></div></div><button type="button" id="play-again">PLAY AGAIN <span>↗</span></button></div></div>`;
+    <div class="game-overlay" id="setup-overlay">
+      <div class="panel-stack">
+        ${wordmark}
+        <div class="setup-card">
+          <h1>Pick your colour<span>.</span></h1>
+          <p class="colour-count"><strong>${VALID_COLOUR_COUNT.toLocaleString('en-US')}</strong> valid hex colours available</p>
+          <div class="picker-layout">
+            <div class="wheel-wrap">
+              <canvas id="colour-wheel" width="220" height="220" aria-label="Colour wheel; use the hex field for keyboard entry"></canvas>
+              ${inkCube}<span id="wheel-marker"></span>
+            </div>
+            <div class="picker-controls">
+              <div>
+                <label for="colour-value">Your colour</label>
+                <div class="hex-control"><input id="colour-value" value="#55D8CA" spellcheck="false" maxlength="7" aria-label="Colour hex code" aria-describedby="colour-error"></div>
+              </div>
+              <div>
+                <label for="colour-brightness">Brightness</label>
+                <input type="range" min="45" max="100" value="100" id="colour-brightness" aria-label="Colour brightness">
+              </div>
+            </div>
+          </div>
+          <p id="colour-error" class="colour-error" role="alert" hidden></p>
+          <button id="start-game" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5 5Q5 1 9 3L21 10Q24 12 21 14L9 21Q5 23 5 19Z"/></svg>
+            Let’s play
+          </button>
+        </div>
+      </div>
+    </div>
+    <div class="game-overlay" id="result-overlay" hidden>
+      <div class="panel-stack">
+        ${wordmark}
+        <div class="setup-card result-card" role="dialog" aria-modal="true" aria-labelledby="result-title">
+          ${trophy}
+          <div class="tie-cubes" aria-hidden="true">${inkCube}${inkCube}</div>
+          <h1 id="result-title"></h1>
+          <p class="result-detail" id="result-detail"></p>
+          <div class="result-scores" aria-label="Final arena ownership">
+            ${resultScore('human', 'You')}${resultScore('computer', 'Computer')}
+          </div>
+          <button type="button" id="play-again">
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4V10H10M4.5 9a8.5 8.5 0 1 1 .6 8"/></svg>
+            Play again
+          </button>
+        </div>
+      </div>
+    </div>`;
   document.body.append(root);
   const get = id => root.querySelector(`#${id}`);
   const hudMotion = createHudMotion(get('match-bar'));
   const turnCue = createTurnCue(get('turn-cue'));
   const scoreOdometers = { human: createScoreOdometer(get('human-score')), computer: createScoreOdometer(get('computer-score')) };
   const roundOdometer = createScoreOdometer(get('round-number'), 1);
-  const countdownBorders = { human: createCountdownBorder(get('human-countdown'), TURN_SECONDS), computer: createCountdownBorder(get('computer-countdown'), TURN_SECONDS) };
+  const countdowns = {
+    human: createInkCountdown(get('human-countdown'), TURN_SECONDS),
+    computer: createInkCountdown(get('computer-countdown'), TURN_SECONDS),
+  };
   const wheel = get('colour-wheel');
   const ctx = wheel.getContext('2d');
   const marker = get('wheel-marker');
@@ -193,7 +318,7 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
       if (!coverage) continue;
       const radius = Math.min(1, distance / 108);
       const angle = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
-      const rgb = hsv(angle, radius, brightness.value / 100), i = (y * 220 + x) * 4;
+      const rgb = hsv(angle, radius, 1), i = (y * 220 + x) * 4;
       image.data[i] = rgb[0]; image.data[i + 1] = rgb[1]; image.data[i + 2] = rgb[2]; image.data[i + 3] = Math.round(coverage * 255);
     }
     ctx.putImageData(image, 0, 0);
@@ -204,6 +329,9 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
     const dy = (event.clientY - rect.top) / rect.height * 220 - 110;
     hue = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
     saturation = Math.max(minimumSaturation, Math.min(1, Math.hypot(dx, dy) / 108));
+    selectColour();
+  }
+  function selectColour() {
     selected = '#' + hsv(hue, saturation, brightness.value / 100).map(n => n.toString(16).padStart(2, '0')).join('');
     get('colour-error').hidden = true;
     updateColour();
@@ -211,6 +339,8 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
   function updateColour() {
     hex.value = selected.toUpperCase();
     root.style.setProperty('--your-colour', selected);
+    wheel.style.filter = 'brightness(' + brightness.value + '%)';
+    brightness.style.setProperty('--full-colour', 'rgb(' + hsv(hue, saturation, 1).join(',') + ')');
     root.style.setProperty('--button-text', usesDarkInk(selected) ? '#102025' : '#ffffff');
     const angle = hue * Math.PI / 180;
     marker.hidden = saturation < minimumSaturation;
@@ -236,7 +366,8 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
     hue = delta ? (max === rgb[0] ? (rgb[1] - rgb[2]) / delta : max === rgb[1] ? 2 + (rgb[2] - rgb[0]) / delta : 4 + (rgb[0] - rgb[1]) / delta) * 60 : 0;
     hue = (hue + 360) % 360;
     brightness.value = Math.max(45, Math.round(max * 100));
-    paintWheel(); updateColour(); return true;
+    updateColour();
+    return true;
   }
   wheel.addEventListener('pointerdown', event => {
     const rect = wheel.getBoundingClientRect();
@@ -249,16 +380,21 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
   });
   wheel.addEventListener('pointermove', event => { if (wheel.hasPointerCapture(event.pointerId)) chooseFromWheel(event); });
   hex.addEventListener('change', () => { fromHex(hex.value); });
-  brightness.addEventListener('input', () => { saturation = Math.max(minimumSaturation, saturation); paintWheel(); selected = '#' + hsv(hue, saturation, brightness.value / 100).map(n => n.toString(16).padStart(2, '0')).join(''); get('colour-error').hidden = true; updateColour(); });
+  brightness.addEventListener('input', () => {
+    saturation = Math.max(minimumSaturation, saturation);
+    selectColour();
+  });
   get('start-game').addEventListener('click', () => {
     if (!fromHex(hex.value)) return;
     const rgb = [1, 3, 5].map(i => parseInt(selected.slice(i, i + 2), 16));
     const tooDark = isTooDarkRGB(...rgb);
-    if (tooDark) get('colour-error').textContent = 'Choose a brighter colour so it’s distinct from the black cubes.';
+    if (tooDark) get('colour-error').textContent = 'Choose a brighter colour so it stands out against the arena.';
     get('colour-error').hidden = !tooDark;
     if (!tooDark) onStart(selected);
   });
   get('play-again').addEventListener('click', onRestart);
+  // Draw hue and saturation once. The slider scales the wheel’s brightness in CSS.
+  paintWheel();
   fromHex(selected);
   function updateBonus(id, visible, replay = false) {
     const badge = get(id);
@@ -355,8 +491,6 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
       get('setup-overlay').hidden = true;
       hudMotion.update(true, window.matchMedia('(prefers-reduced-motion: reduce)').matches);
       get('cube-hand').hidden = false;
-      get('human-dot').style.background = human;
-      get('computer-dot').style.background = computer;
       get('human-hex').textContent = human.toUpperCase();
       get('computer-hex').textContent = computer.toUpperCase();
       root.style.setProperty('--computer-colour', computer);
@@ -372,17 +506,18 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
       get('cube-hand').hidden = !humanTurn;
       updateHand(humanHand, selectedIndex, humanTurn);
       get('match-start').hidden = phase !== 'intro';
-      get('human-card').classList.toggle('active', humanTurn);
-      get('computer-card').classList.toggle('active', phase === 'turn' && player === 'computer');
       roundOdometer.update(Math.min(round, MATCH_ROUNDS), reducedMotion);
       scoreOdometers.human.update(scores.human, reducedMotion);
       scoreOdometers.computer.update(scores.computer, reducedMotion);
       for (const side of ['human', 'computer']) {
         const active = phase === 'turn' && player === side;
-        countdownBorders[side].update(active, remaining, reducedMotion);
-        get(`${side}-time`).textContent = active ? `${side === 'human' ? 'Your' : 'Computer'} turn: ${Math.ceil(remaining)} seconds remaining` : '';
-      }
-      for (const side of ['human', 'computer']) {
+        const card = get(`${side}-card`);
+        card.classList.toggle('active', active);
+        card.classList.toggle('inactive', phase === 'turn' && !active);
+        card.classList.toggle('urgent', active && remaining <= 3);
+        countdowns[side].update(active, remaining, reducedMotion);
+        const seconds = Math.ceil(remaining);
+        get(`${side}-time`).textContent = active ? `${side === 'human' ? 'Your' : 'Computer'} turn: ${seconds} second${seconds === 1 ? '' : 's'} remaining` : '';
         const value = Math.min(FIRE_COLOUR_THRESHOLD, fireProgress[side]);
         get(`${side}-fire-progress`).setAttribute('aria-valuenow', value);
         Array.from(get(`${side}-fire-pips`).children).forEach((pip, index) => pip.classList.toggle('filled', index < value));
@@ -408,24 +543,18 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
     },
     finish({ scores, winner }) {
       const title = !winner ? 'It’s a draw.' : winner === 'human' ? 'You win.' : 'Computer wins.';
-      const background = winner ? playerColours[winner] : '#15151a';
-      const light = usesDarkInk(background);
-      const card = get('result-overlay').querySelector('.result-card');
+      const overlay = get('result-overlay');
+      const card = overlay.querySelector('.result-card');
+      const glaze = winner ? playerColours[winner] : '#303039';
+      overlay.style.setProperty('--accent', winner ? glaze : 'var(--your-colour)');
       card.classList.toggle('draw', !winner);
-      card.style.setProperty('--result-colour', background);
-      card.style.setProperty('--result-ink', light ? '#111111' : '#ffffff');
-      card.style.setProperty('--result-muted', light ? 'rgba(0,0,0,.67)' : 'rgba(255,255,255,.78)');
-      card.style.setProperty('--result-wash', light ? 'rgba(0,0,0,.1)' : 'rgba(255,255,255,.12)');
-      card.style.setProperty('--result-border', light ? 'rgba(0,0,0,.2)' : 'rgba(255,255,255,.28)');
-      card.style.setProperty('--result-button', light ? '#111111' : '#ffffff');
-      card.style.setProperty('--result-button-text', light ? '#ffffff' : '#111111');
+      card.style.setProperty('--result-colour', glaze);
+      card.style.setProperty('--result-ink', usesDarkInk(glaze) ? '#18191e' : '#fffdf8');
       get('result-title').textContent = title;
       get('result-detail').textContent = !winner ? 'Evenly matched, cube for cube.' : winner === 'human' ? 'The arena is yours.' : 'The computer claimed the arena.';
       get('result-human-score').textContent = scores.human;
       get('result-computer-score').textContent = scores.computer;
-      get('result-human-dot').style.background = playerColours.human;
-      get('result-computer-dot').style.background = playerColours.computer;
-      get('result-overlay').hidden = false;
+      overlay.hidden = false;
       get('play-again').focus();
     },
     positionHand(items, size, step) {
@@ -441,6 +570,6 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
         button.style.width = button.style.height = `${size}px`;
       });
     },
-    dispose() { hudMotion.dispose(); turnCue.dispose(); countdownBorders.human.dispose(); countdownBorders.computer.dispose(); document.removeEventListener('wheel', scrollHand); root.remove(); },
+    dispose() { hudMotion.dispose(); turnCue.dispose(); countdowns.human.dispose(); countdowns.computer.dispose(); document.removeEventListener('wheel', scrollHand); root.remove(); },
   };
 }

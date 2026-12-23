@@ -1,18 +1,25 @@
 import assert from 'node:assert/strict';
 import { Color, Matrix4, OrthographicCamera, Scene, Texture, Vector3 } from 'three/webgpu';
 import { createFireSpreadEffects } from '../src/isometric/fire-spread-effects.js';
-import { createFlameEnvelope } from '../src/isometric/flame-envelope.js';
+import { uniform } from 'three/tsl';
+import { ceramicMaterial, stainRadius } from '../src/isometric/ceramic.js';
 
-const envelope = createFlameEnvelope();
-assert.ok(envelope.material.positionNode && envelope.material.opacityNode, 'The single shell has animated shape and opacity');
-assert.equal(envelope.material.transparent, true, 'The cube remains visible through the flame');
-assert.equal(envelope.material.depthWrite, false);
-const envelopeClone = envelope.material.clone();
-assert.equal(envelopeClone.positionNode, envelope.material.positionNode, 'The animated shell is shared across the hand and arena');
-envelope.time.value = 2;
-assert.equal(envelope.time.value, 2);
-envelope.material.dispose();
-envelopeClone.dispose();
+const atlas = new Texture(), glaze = new Texture(), pulse = uniform(1);
+const preview = { number: uniform(5), colour: uniform(new Color('#4477ff')), heat: uniform(1) };
+for (const params of [undefined, preview]) {
+  const surface = ceramicMaterial(atlas, glaze, pulse, params);
+  assert.ok(surface.colorNode && surface.emissiveNode && surface.normalNode, 'Pigment, heat and engraving use the same surface');
+  assert.equal(surface.transparent, false, 'Neutral, painted and fire cubes are opaque');
+  assert.equal(surface.depthWrite, true);
+  surface.dispose();
+}
+atlas.dispose();
+glaze.dispose();
+for (const origin of [null, {x: .5, y: .1, z: -.25}, {x: -.5, y: .5, z: .5}]) {
+  assert.ok(stainRadius(0, origin) < -.16, 'The leading edge starts outside the cube');
+  assert.ok(stainRadius(1, origin) > Math.sqrt(3) + .16, 'The ink reaches the farthest corner');
+  assert.ok(stainRadius(.2, origin) < stainRadius(.8, origin));
+}
 
 const scene = new Scene(), camera = new OrthographicCamera();
 const sourcePosition = { x: 0, y: 0, z: 0 }, targetPosition = { x: 2, y: 0, z: 0 };

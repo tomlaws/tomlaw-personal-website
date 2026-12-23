@@ -7,8 +7,8 @@ assert.equal(arenaSwipeTarget(0, -100, 5), Math.PI / 2, 'A left swipe turns one 
 assert.equal(arenaSwipeTarget(Math.PI / 2, 10, 0), Math.PI / 2, 'A small movement returns to the current corner');
 assert.equal(arenaSwipeTarget(0, 60, 80), 0, 'A vertical gesture does not rotate');
 assert.ok(Math.abs(arenaSwipeTarget(3 * Math.PI / 2, -100, 0) - 2 * Math.PI) < 1e-9, 'Four swipes return to the original view');
-assert.equal(computerViewForTarget(10, CAMERA_TARGET_Y, LAUNCHER_MARGIN, 0, { x: -3, z: -3 }), 0, 'Computer keeps a good view');
-assert.equal(computerViewForTarget(10, CAMERA_TARGET_Y, LAUNCHER_MARGIN, 0, { x: 3, z: 3 }), Math.PI, 'Computer turns towards a distant target');
+assert.equal(computerViewForTarget(0, { x: -3, z: -3 }), 0, 'Computer keeps a good view');
+assert.equal(computerViewForTarget(0, { x: 3, z: 3 }), Math.PI, 'Computer turns towards a distant target');
 
 const shakePeak = Math.PI / (2 * .032);
 assert.equal(countdownShake(3, shakePeak), 0, 'the warning begins only near the deadline');
@@ -124,7 +124,11 @@ for (const [width, height] of [[320, 568], [360, 640], [390, 844], [430, 932]]) 
   const opponentFromTop = height * opponentMargin / (2 * top);
   assert.ok(opponentFromTop - halfCube >= 128, 'the opponent still clears the scoreboard');
 }
-assert.equal(playerLauncherMarginForViewport(10, 800, false), launcherMarginForViewport(10, 800, false), 'desktop launcher placement stays unchanged');
+for (const height of [720, 900, 1080, 1440, 2160]) {
+  const margin = playerLauncherMarginForViewport(6.9, height);
+  const padding = (margin - Math.sqrt(2 / 3)) * height / 13.8;
+  assert.ok(padding >= 57 && padding <= 69, 'Desktop hand clears the bottom edge without reserving scoreboard space');
+}
 const safeAreaHeight = 932, safeAreaTop = 62, safeAreaBottom = 34;
 const safeAreaViewTop = Math.max(13.8, (7.6 * Math.SQRT2 / .94) / (430 / safeAreaHeight)) / 2;
 const safeAreaCubeHalf = Math.sqrt(2 / 3) * safeAreaHeight / (2 * safeAreaViewTop);
@@ -138,7 +142,7 @@ const random = () => ((seed = Math.imul(seed, 1664525) + 1013904223 | 0) >>> 0) 
 const simulation = await createFallingCubes(random);
 function settle(onFrame = () => {}) {
   for (let i = 0; i < 1800 && simulation.active; i++) {
-    simulation.advance(1 / 60, 7);
+    simulation.advance(1 / 60);
     onFrame();
   }
   assert.equal(simulation.active, false, 'Sleeping bodies and finished colours stop the simulation');
@@ -158,7 +162,7 @@ try {
   assert.equal(simulation.addBlock({ x: -3, y: 8, z: -3 }, origin), true);
   assert.equal(simulation.shotContacted, false, 'a newly thrown cube has not touched the arena');
   assert.notEqual(simulation.readyColour, firstColour, 'A fresh cube is ready after a throw');
-  simulation.advance(1 / 60, 7);
+  simulation.advance(1 / 60);
   const thrown = simulation.bodies.find(body => !initial.has(body.handle));
   assert.ok(thrown && Math.abs(thrown.translation().x - origin.x) < 1 && Math.abs(thrown.translation().y - origin.y) < 1, 'Thrown cube starts at the launcher');
   assert.ok(Math.abs(thrown.mass() - 1.1) < 1e-5, 'The launched cube is ten percent heavier');
@@ -206,10 +210,10 @@ try {
   // Clear the pile, then let a numbered cube settle alone on the platform.
   // Its unused number must disappear without waiting for a collision.
   for (const body of simulation.bodies) body.setTranslation({ x: 0, y: -100, z: 0 }, true);
-  simulation.advance(1 / 30, 7);
+  simulation.advance(1 / 30);
   assert.equal(simulation.bodies.length, 0);
   simulation.addBlock({ x: -3, y: 8, z: -3 }, origin);
-  for (let i = 0; i < 30 && !simulation.bodies.length; i++) simulation.advance(1 / 60, 7);
+  for (let i = 0; i < 30 && !simulation.bodies.length; i++) simulation.advance(1 / 60);
   const alone = simulation.bodies[0];
   assert.ok(alone.userData.number > 0, 'A new throw displays its number while in flight');
   alone.setTranslation({ x: 0, y: .6, z: 0 }, true);
@@ -236,11 +240,11 @@ try {
     ['right', { x: 2.6, y: 3, z: -2.6 }],
   ]) {
     for (const body of simulation.bodies) body.setTranslation({ x: 0, y: -100, z: 0 }, true);
-    simulation.advance(1 / 30, 7);
+    simulation.advance(1 / 30);
     simulation.addBlock(impulse, origin);
     let shot;
     for (let frame = 0; frame < 30 && !shot; frame++) {
-      simulation.advance(1 / 60, 7);
+      simulation.advance(1 / 60);
       shot = simulation.bodies[0];
     }
     assert.ok(shot, `${name} release creates a cube`);
@@ -251,15 +255,15 @@ try {
   slowFrameBody.setTranslation({ x: 0, y: 20, z: 0 }, true);
   slowFrameBody.setLinvel({ x: 0, y: 0, z: 0 }, true);
   slowFrameBody.setAngvel({ x: 0, y: 0, z: 0 }, true);
-  simulation.advance(.1, 7);
+  simulation.advance(.1);
   assert.ok(20 - slowFrameBody.translation().y > .07, 'A 100ms frame advances physics without slow-motion truncation');
 
   for (const body of simulation.bodies) body.setTranslation({ x: 0, y: -100, z: 0 }, true);
-  simulation.advance(1 / 30, zoomedViewTop);
+  simulation.advance(1 / 30);
   assert.equal(simulation.addBlock(aimed, phoneOrigin), true);
   let launchedFromSide = false, reachedArena = false;
   for (let i = 0; i < 240; i++) {
-    simulation.advance(1 / 60, zoomedViewTop);
+    simulation.advance(1 / 60);
     const shot = simulation.bodies[0];
     if (!shot) continue;
     const p = shot.translation();
@@ -269,7 +273,7 @@ try {
   assert.ok(launchedFromSide && reachedArena, 'A phone shot flies from the launcher to the arena');
 
   for (const body of simulation.bodies) body.setTranslation({ x: 0, y: -100, z: 0 }, true);
-  simulation.advance(1 / 30, zoomedViewTop);
+  simulation.advance(1 / 30);
   const opponentOrigin = opponentLauncherPosition(zoomedViewTop, phoneTargetY);
   const opponentShot = opponentThrowVelocity(opponentOrigin, { x: 0, y: 1.5, z: 0 });
   assert.ok(opponentShot.x > 0 && opponentShot.z > 0, 'The opponent shot travels from the far side toward the arena');
@@ -278,7 +282,7 @@ try {
   assert.equal(simulation.addBlock(opponentShot, opponentOrigin), true);
   let opponentCrossedArena = false;
   for (let i = 0; i < 240; i++) {
-    simulation.advance(1 / 60, zoomedViewTop);
+    simulation.advance(1 / 60);
     const p = simulation.bodies[0]?.translation();
     if (p && Math.abs(p.x) < 3.8 && Math.abs(p.z) < 3.8 && p.y > 0) opponentCrossedArena = true;
   }
@@ -295,11 +299,11 @@ async function checkContactMode(fire) {
   const chainRandom = () => ((chainSeed = Math.imul(chainSeed, 1664525) + 1013904223 | 0) >>> 0) / 4294967296;
   const world = await createFallingCubes(chainRandom, { fireChance: fire ? 1 : 0 });
   try {
-    for (let i = 0; i < 1800 && world.active; i++) world.advance(1 / 60, 7);
+    for (let i = 0; i < 1800 && world.active; i++) world.advance(1 / 60);
     assert.equal(world.active, false);
     const [first, second, ...others] = world.bodies;
     for (const body of others) body.setTranslation({ x: 0, y: -100, z: 0 }, true);
-    world.advance(1 / 30, 7);
+    world.advance(1 / 30);
     for (const [body, x] of [[first, 0], [second, .98]]) {
       body.setTranslation({ x, y: .51, z: 0 }, true);
       body.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
@@ -315,15 +319,19 @@ async function checkContactMode(fire) {
     let indirect = false;
     let sawTransition = false;
     let sawFireLink = false;
+    let firstContact;
     const colourEvents = [];
     for (let i = 0; i < 1200 && world.active; i++) {
-      world.advance(1 / 60, 7);
+      world.advance(1 / 60);
       shot ??= world.bodies.find(body => body !== first && body !== second);
       colourEvents.push(...world.drainColourEvents());
       if (first.userData.generation === 1 && first.userData.progress < 1) {
         sawTransition = true;
         assert.equal(first.userData.player, 'computer', 'Ownership remains unchanged while the new colour is still appearing');
         assert.ok(!colourEvents.some(event => event.body === first), 'No score event occurs before the colour finishes');
+        firstContact ??= first.userData.inkOrigin;
+        assert.ok(firstContact?.y > .39, 'A top hit starts staining on the impacted face');
+        assert.equal(first.userData.inkOrigin, firstContact, 'The local stain origin stays fixed while the cube moves');
         assert.equal(first.userData.spreadFrom, fire ? shot : null, 'Only fire remembers the contact that supplied its colour');
       }
       if (second.userData.generation === 1 && !second.userData.contacts.has(shot)) {
@@ -333,6 +341,7 @@ async function checkContactMode(fire) {
     }
     assert.equal(first.userData.generation, 1, 'Direct contact colours the first cube');
     assert.ok(sawTransition, 'The colour transition was observed before scoring');
+    assert.equal(first.userData.inkOrigin, null, 'Completed transfers release the contact');
     assert.equal(first.userData.player, 'human', 'A hit takes ownership from the opponent');
     assert.ok(colourEvents.some(event => event.body === first && event.previousPlayer === 'computer' && event.player === 'human' && event.shotId === world.shotId), 'Recolouring reports the previous and new owner');
     assert.equal(indirect, fire, fire ? 'Fire spreads through an indirect contact' : 'Ordinary colour does not spread indirectly');
@@ -358,7 +367,7 @@ try {
   assert.equal(dealtCubeWorld.readyNumber, 6);
   assert.equal(dealtCubeWorld.readyFire, true);
   dealtCubeWorld.addBlock({ x: 0, y: 0, z: 0 }, { x: 0, y: 5, z: 0 });
-  for (let i = 0; i < 30 && !dealtCubeWorld.bodies.length; i++) dealtCubeWorld.advance(1 / 60, 7);
+  for (let i = 0; i < 30 && !dealtCubeWorld.bodies.length; i++) dealtCubeWorld.advance(1 / 60);
   assert.equal(dealtCubeWorld.bodies[0].userData.number, 6, 'The throw retains the dealt number');
   assert.equal(dealtCubeWorld.bodies[0].userData.ownWave.fire, true, 'The throw retains its dealt special ability');
 } finally { dealtCubeWorld.dispose(); }
@@ -366,10 +375,10 @@ try {
 let pairSeed = 19;
 const pairWorld = await createFallingCubes(() => ((pairSeed = Math.imul(pairSeed, 1664525) + 1013904223 | 0) >>> 0) / 4294967296);
 try {
-  for (let i = 0; i < 1800 && pairWorld.active; i++) pairWorld.advance(1 / 60, 7);
+  for (let i = 0; i < 1800 && pairWorld.active; i++) pairWorld.advance(1 / 60);
   const [target, ...rest] = pairWorld.bodies;
   for (const body of rest) body.setTranslation({ x: 0, y: -100, z: 0 }, true);
-  pairWorld.advance(1 / 30, 7);
+  pairWorld.advance(1 / 30);
   target.setTranslation({ x: 0, y: .51, z: 0 }, true);
   target.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
   target.setLinvel({ x: 0, y: 0, z: 0 }, true);
@@ -379,7 +388,7 @@ try {
   assert.equal(pairWorld.addFinalPair({ x: 0, y: 0, z: 0 }, { x: -.55, y: 1.55, z: 0 }, {
     impulse: { x: 0, y: 0, z: 0 }, origin: { x: .55, y: 1.55, z: 0 }, colour: '#ff7755', number: 1, fire: false,
   }), true);
-  for (let i = 0; i < 30 && pairWorld.bodies.length === 1; i++) pairWorld.advance(1 / 60, 7);
+  for (let i = 0; i < 30 && pairWorld.bodies.length === 1; i++) pairWorld.advance(1 / 60);
   const projectiles = pairWorld.bodies.filter(body => body !== target);
   assert.equal(projectiles.length, 2, 'The two final projectiles spawn together');
   assert.ok(projectiles.every(body => Math.abs(body.mass() - 1.1) < 1e-5), 'Both final shots have the heavier projectile mass');
@@ -389,7 +398,7 @@ try {
   assert.equal(projectiles.find(body => body.userData.shotId === computerId).userData.player, 'computer');
   const conversions = [];
   for (let i = 0; i < 1800 && pairWorld.active; i++) {
-    pairWorld.advance(1 / 60, 7);
+    pairWorld.advance(1 / 60);
     conversions.push(...pairWorld.drainColourEvents());
   }
   assert.equal(conversions.filter(event => event.body === target).length, 1, 'A contested final cube is claimed by one contact wave');

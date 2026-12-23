@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { PLATFORM_SIZE } from './physics.js';
 
 const DURATION_MS = 600;
 const MAX_BURSTS = 12;
@@ -6,8 +7,8 @@ const PARTICLES_PER_BURST = 8;
 
 // One bounded instance batch serves both players.
 export function createTakeoverEffects(scene) {
-  const sparks = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1), new THREE.MeshBasicNodeMaterial({
-    color: '#ffffff', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+  const sparks = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshBasicNodeMaterial({
+    color: '#ffffff', toneMapped: false,
   }), MAX_BURSTS * PARTICLES_PER_BURST);
   sparks.name = 'takeover-sparks';
   sparks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -32,14 +33,24 @@ export function createTakeoverEffects(scene) {
     sparks.visible = false;
   }
 
+  function burst(body, now, knockout) {
+    const { x, y, z } = body.translation();
+    // A confirmed knockout is already below the rim. Spray the lost pigment
+    // from the cliff lip along the direction the cube left the board.
+    const edge = PLATFORM_SIZE / 2 / Math.max(.001, Math.abs(x), Math.abs(z));
+    const origin = knockout ? { x: x * edge, y: .08, z: z * edge } : { x, y, z };
+    const entry = { startedAt: now, origin, knockout, colour: body.userData.colour.clone(), phase: sequence++ * 2.399963 };
+    if (bursts.length === MAX_BURSTS) bursts.shift();
+    bursts.push(entry);
+    return entry;
+  }
+
   return {
     get active() { return bursts.length > 0 || pulses.size > 0; },
     trigger(body, now) {
-      const entry = { startedAt: now, origin: body.translation(), colour: body.userData.colour.clone(), phase: sequence++ * 2.399963 };
-      pulses.set(body, entry);
-      if (bursts.length === MAX_BURSTS) bursts.shift();
-      bursts.push(entry);
+      pulses.set(body, burst(body, now, false));
     },
+    splash(body, now) { burst(body, now, true); },
     glow(body, now, output, reducedMotion) {
       output.setRGB(0, 0, 0);
       if (reducedMotion) return;
@@ -67,15 +78,19 @@ export function createTakeoverEffects(scene) {
         const age = Math.max(0, (now - burst.startedAt) / DURATION_MS);
         const fade = 1 - age;
         const distance = .42 + 1.12 * (1 - fade * fade);
-        colour.copy(burst.colour).lerp(white, .2).multiplyScalar(1.5 * fade);
+        colour.copy(burst.colour).lerp(white, burst.knockout ? .04 : .2);
+        const outward = Math.atan2(burst.origin.z, burst.origin.x);
         for (let index = 0; index < PARTICLES_PER_BURST; index++) {
-          const angle = burst.phase + index * Math.PI * 2 / PARTICLES_PER_BURST;
-          const rise = (.7 + .2 * Math.sin(index * 2.4)) * Math.sin(age * Math.PI * .7);
-          transform.position.set(burst.origin.x + Math.cos(angle) * distance,
-            burst.origin.y + .44 + rise - .24 * age * age, burst.origin.z + Math.sin(angle) * distance);
+          const angle = burst.knockout ? outward + (index - 3.5) * .43 : burst.phase + index * Math.PI * 2 / PARTICLES_PER_BURST;
+          const variation = Math.sin(index * 2.4);
+          const radius = burst.knockout ? age * (1.5 + .55 * variation) : distance;
+          const rise = burst.knockout ? age * (4 + 1.5 * variation - 6 * age)
+            : .44 + (.7 + .2 * variation) * Math.sin(age * Math.PI * .7) - .24 * age * age;
+          transform.position.set(burst.origin.x + Math.cos(angle) * radius,
+            burst.origin.y + rise, burst.origin.z + Math.sin(angle) * radius);
           transform.rotation.set(angle + age * 3, index + age * 2, age * 4);
-          const size = (.065 + (index % 3) * .012) * fade ** .65;
-          transform.scale.set(size, size * 1.6, size);
+          const size = (.075 + (index % 3) * .018) * fade ** .65;
+          transform.scale.set(size, size * (burst.knockout ? 1.85 : 1.45), size);
           transform.updateMatrix();
           sparks.setMatrixAt(count, transform.matrix);
           sparks.setColorAt(count, colour);

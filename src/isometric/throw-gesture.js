@@ -1,8 +1,12 @@
+import { PLATFORM_SIZE } from './physics.js';
 import { PROJECTILE_DAMPING, PROJECTILE_GRAVITY } from './trajectory.js';
 
 export const CAMERA_TARGET_Y = .9;
 export const LAUNCHER_MARGIN = 2.25;
 export const AIM_REACH_MULTIPLIER = 1.05;
+const LAUNCH_AXIS = 6;
+const LAUNCH_HEIGHT = .8;
+const ISO_HEIGHT = Math.sqrt(2 / 3);
 const MOTION_WINDOW_MS = 90;
 const RELEASE_SENSITIVITY = .5;
 const MAX_RELEASE_SPEED = 10;
@@ -77,11 +81,40 @@ export function launcherDragOffset(dx, dy, unitsPerPixel, alignDepth = false) {
   return offset;
 }
 
+// Both players throw from the same distance, independent of camera framing,
+// screen insets and the opponent's wind-up animation.
+export function shotOrigin(player, rotation = 0) {
+  const axis = player === 'computer' ? -LAUNCH_AXIS : LAUNCH_AXIS;
+  return rotateAroundY({ x: axis, y: LAUNCH_HEIGHT, z: axis }, rotation);
+}
+
+// Only the empty space between the hand and the near edge stretches with
+// the window. Beyond that edge, one cube of drag always moves aim one cube
+// (before the common reach assist). Small drags still start at zero.
+function aimDragY(dy, unitsPerPixel, displayOrigin, origin) {
+  const distance = p => Math.hypot(p.x, p.z) / Math.sqrt(3);
+  const correction = distance(origin) - distance(displayOrigin);
+  const gap = Math.max(.5, distance(displayOrigin) - (PLATFORM_SIZE / 2 + LAUNCH_HEIGHT) * ISO_HEIGHT);
+  const fraction = Math.max(0, Math.min(1, -dy * unitsPerPixel / gap));
+  return dy - correction * fraction / unitsPerPixel;
+}
+
+// Join the visible launcher to the simulated arc before the cube lands.
+// The guide and the flying mesh use exactly the same camera-space correction.
+export function displayedShotPoint(point, age, displayOrigin, origin) {
+  if (age >= .6) return point;
+  const t = age / .6;
+  const weight = (1 - t) ** 2 * (1 + 2 * t);
+  return { x: point.x + (displayOrigin.x - origin.x) * weight, y: point.y,
+    z: point.z + (displayOrigin.z - origin.z) * weight };
+}
+
 // A drag chooses a destination, but the cube always travels there as a
 // projectile from the launcher rather than being carried to the endpoint.
-export function aimedThrow(start, end, origin, viewportHeight, unitsPerPixel, rotation = 0) {
-  const dx = end.x - start.x, dy = end.y - start.y;
-  if (Math.hypot(dx, dy) < 12) return null;
+export function aimedThrow(start, end, origin, viewportHeight, unitsPerPixel, rotation = 0, displayOrigin = origin) {
+  const dx = end.x - start.x, screenDy = end.y - start.y;
+  if (Math.hypot(dx, screenDy) < 12) return null;
+  const dy = aimDragY(screenDy, unitsPerPixel, displayOrigin, origin);
   const offset = rotateAroundY(launcherDragOffset(dx, dy, unitsPerPixel * AIM_REACH_MULTIPLIER, true), rotation);
   const target = { x: origin.x + offset.x, y: origin.y + offset.y, z: origin.z + offset.z };
   const flick = throwFromDrag(start, end, viewportHeight, unitsPerPixel);
@@ -92,9 +125,9 @@ export function aimedThrow(start, end, origin, viewportHeight, unitsPerPixel, ro
 
 // Once shown, launch the exact trajectory the player saw. A release can
 // arrive between animation frames or after their finger has slowed down.
-export function releasedAim(start, end, origin, viewportHeight, unitsPerPixel, rotation = 0) {
+export function releasedAim(start, end, origin, viewportHeight, unitsPerPixel, rotation = 0, displayOrigin = origin) {
   if (start.preview) return start.preview;
-  const velocity = aimedThrow(start, end, origin, viewportHeight, unitsPerPixel, rotation);
+  const velocity = aimedThrow(start, end, origin, viewportHeight, unitsPerPixel, rotation, displayOrigin);
   return velocity ? { origin, velocity } : null;
 }
 
@@ -120,10 +153,22 @@ export function opponentThrowVelocity(origin, target) {
   }
   return best;
 }
-// Intersect the bottom-centre viewing ray with the horizontal launcher plane.
-// The cube occupies the same screen position as the viewport changes.
+// Fit the arena to portrait phones without crowding the hand on shorter windows.
+export function arenaFraming(width, height, safeTop = 0, safeBottom = 0) {
+  const compact = width <= 600;
+  const portraitPhone = compact && height > width;
+  const worldWidth = compact ? PLATFORM_SIZE * Math.SQRT2 / .94 : 15.5;
+  const viewTop = Math.max(13.8, worldWidth * height / width) / 2;
+  const playerMargin = playerLauncherMarginForViewport(viewTop, height, portraitPhone, safeBottom);
+  const opponentMargin = launcherMarginForViewport(viewTop, height, compact, safeTop);
+  // Leave one projected cube plus a little space below the near corner.
+  const maxTarget = (viewTop - playerMargin) / ISO_HEIGHT - PLATFORM_SIZE / 2 - 1.35;
+  const targetY = Math.min(CAMERA_TARGET_Y + (portraitPhone ? 1.5 : 0), maxTarget);
+  return { viewTop, targetY, playerMargin, opponentMargin };
+}
+
 export function launcherMarginForViewport(viewTop, height, compact = false, safeInset = 0) {
-  const cubeHalfPixels = Math.sqrt(2 / 3) * height / (2 * viewTop);
+  const cubeHalfPixels = ISO_HEIGHT * height / (2 * viewTop);
   const safeTopPixels = (compact ? 128 : 150) + cubeHalfPixels + 8 + safeInset;
   return Math.min(viewTop * .82, Math.max(LAUNCHER_MARGIN, 2 * viewTop * safeTopPixels / height));
 }
@@ -131,10 +176,9 @@ export function launcherMarginForViewport(viewTop, height, compact = false, safe
 // The player has no header beneath the launcher. On phones, put the cube
 // nearer the bottom while leaving room for the home indicator and touch input.
 export function playerLauncherMarginForViewport(viewTop, height, compact = false, safeInset = 0) {
-  if (!compact) return launcherMarginForViewport(viewTop, height, false, safeInset);
-  const cubeHalfPixels = Math.sqrt(2 / 3) * height / (2 * viewTop);
-  const safeBottomPixels = 48 + cubeHalfPixels + 8 + safeInset;
-  return Math.min(viewTop * .82, Math.max(LAUNCHER_MARGIN, 2 * viewTop * safeBottomPixels / height));
+  const padding = compact ? 56 : Math.min(68, height * .08);
+  const margin = ISO_HEIGHT + 2 * viewTop * (padding + safeInset) / height;
+  return Math.min(viewTop * .82, compact ? Math.max(LAUNCHER_MARGIN, margin) : margin);
 }
 
 export function rotateAroundY(vector, angle) {
@@ -149,26 +193,26 @@ export function arenaSwipeTarget(baseAngle, dx, dy) {
 }
 
 export function launcherPosition(viewTop, targetY = CAMERA_TARGET_Y, margin = LAUNCHER_MARGIN, rotation = 0) {
-  const y = .8;
+  const y = LAUNCH_HEIGHT;
   const offsetY = y - targetY;
-  const xz = offsetY + (viewTop - margin) / Math.sqrt(2 / 3);
+  const xz = offsetY + (viewTop - margin) / ISO_HEIGHT;
   return rotateAroundY({ x: xz, y, z: xz }, rotation);
 }
 
 // Place the opponent at the top centre, opposite the player's launcher.
 export function opponentLauncherPosition(viewTop, targetY = CAMERA_TARGET_Y, margin = LAUNCHER_MARGIN, rotation = 0) {
-  const y = .8;
+  const y = LAUNCH_HEIGHT;
   const screenY = viewTop - margin;
-  const midpoint = y - targetY - screenY / Math.sqrt(2 / 3);
+  const midpoint = y - targetY - screenY / ISO_HEIGHT;
   return rotateAroundY({ x: midpoint, y, z: midpoint }, rotation);
 }
 
-export function computerViewForTarget(viewTop, targetY, margin, currentAngle, target) {
+export function computerViewForTarget(currentAngle, target) {
   const base = Math.round(currentAngle / (Math.PI / 2)) * Math.PI / 2;
   let best = base, bestDistance = Infinity;
   for (const step of [0, -1, 1, 2]) {
     const angle = base + step * Math.PI / 2;
-    const origin = opponentLauncherPosition(viewTop, targetY, margin, angle);
+    const origin = shotOrigin('computer', angle);
     const distance = Math.hypot(target.x - origin.x, target.z - origin.z);
     if (distance < bestDistance - .25) { best = angle; bestDistance = distance; }
   }
