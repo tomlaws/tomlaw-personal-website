@@ -30,6 +30,8 @@ body {
   pointer-events: none;
 }
 .ink-rush {
+  position: fixed;
+  inset: 0;
   --share: .5;
   --left-ink: #22cdb0;
   --right-ink: #ea536c;
