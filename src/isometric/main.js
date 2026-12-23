@@ -12,7 +12,6 @@ import { createFireGlow } from './fire-glow.js';
 import { createFireSpreadEffects } from './fire-spread-effects.js';
 import { createCubeMaterial, createGrainTexture, stainRadius } from './cube-material.js';
 import { impactMarker } from './impact-marker.js';
-import { createFallCueTracker } from './fall-cues.js';
 import { createMatch, draggedHandPosition, handSpacingForViewport, MATCH_ROUNDS, movingHandOffset, nearestHandIndex, SPARK_TRANSFER_MS, TURN_SECONDS } from './match.js';
 import { advanceVictoryMotion, createVictoryFireworks, createVictorySpread, victoryColumn, victoryCube, VICTORY_DURATION, VICTORY_LAUNCH_AT } from './victory.js';
 import fredokaUrl from '@fontsource/fredoka/files/fredoka-latin-700-normal.woff2?url';
@@ -37,7 +36,6 @@ let computerAim;
 let activeLaunch;
 let victory;
 let victorySpread;
-const fallCueTracker = createFallCueTracker();
 const handMotion = { value: 0, target: 0, count: 0, active: false, dragging: false, dragStart: 0 };
 const handVisibility = { value: 0 };
 
@@ -476,12 +474,6 @@ function animate(timestamp) {
     handVisibility.value = handTarget ? Math.min(1, handVisibility.value + step) : Math.max(0, handVisibility.value - step);
     needsRender = true;
   }
-  if (match && !victory && match.state.phase !== 'finished') {
-    fallCueTracker.update(simulation.bodies, (body, owner) => {
-      const point = screenPosition(body.translation());
-      ui.showFallCue(point.x, point.y, playerColours[owner]);
-    });
-  } else fallCueTracker.clear();
   if (takeoverEffects.active || fireGlow.active) needsRender = true;
   if (handMotion.active && Math.abs(handMotion.target - handMotion.value) > .001) {
     handMotion.value += (handMotion.target - handMotion.value) * (1 - Math.exp(-12 * Math.min(delta, .1)));
@@ -773,7 +765,7 @@ function startMatch(humanColour) {
         document.body.style.setProperty('--leader-colour', leader ? playerColours[leader] : '#808080');
         document.body.style.setProperty('--leader-opacity', leader ? '.32' : '0');
       }
-      const uiState = `${state.phase}:${state.player}:${state.round}:${Math.ceil(state.remaining)}:${state.count}:${state.shotContacted}:${state.shotLanded}:${state.bigHit}:${state.takeovers}:${state.knockouts}:${state.reward?.number}:${state.reward?.startedAt}:${state.scores.human}:${state.scores.computer}:${state.fireProgress.human}:${state.fireProgress.computer}:${state.selectedIndex}:${state.humanHand.length}`;
+      const uiState = `${state.phase}:${state.player}:${state.round}:${Math.ceil(state.remaining)}:${state.count}:${state.shotLanded}:${state.bigHit}:${state.knockouts}:${state.reward?.number}:${state.reward?.startedAt}:${state.scores.human}:${state.scores.computer}:${state.fireProgress.human}:${state.fireProgress.computer}:${state.selectedIndex}:${state.humanHand.length}`;
       if (uiState !== lastMatchUi) { lastMatchUi = uiState; ui.update(state); }
       const ready = `${state.phase}:${state.player}:${simulation.readyNumber}:${simulation.readyFire}:${state.selectedIndex}:${state.humanHand.length}:${state.reward?.number}`;
       if (ready !== lastReadyCube) { lastReadyCube = ready; needsRender = true; }

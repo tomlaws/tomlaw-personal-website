@@ -8,7 +8,7 @@ const elements = {
 };
 const cues = Array.from({ length: 2 }, () => ({ removed: false, remove() { this.removed = true; } }));
 const root = { querySelector: selector => elements[selector], querySelectorAll: selector => {
-  assert.equal(selector, '.fall-cue, .spark-flight');
+  assert.equal(selector, '.spark-flight');
   return cues;
 } };
 updateCelebrationHud(root, false);
@@ -17,5 +17,5 @@ updateCelebrationHud(root, true);
 assert.equal(elements['#shot-feedback'].hidden, true);
 assert.ok(Object.hasOwn(elements['#aim-guide'].attributes, 'hidden'));
 assert.equal(elements['#reward-ember'].hidden, true);
-assert.ok(cues.every(cue => cue.removed), 'Transient fall cues are cleared before fireworks');
+assert.ok(cues.every(cue => cue.removed), 'Spark flights are cleared before fireworks');
 console.log('Celebration HUD: scoreboard and temporary gameplay overlays are hidden at match end.');

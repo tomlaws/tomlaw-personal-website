@@ -4,7 +4,8 @@ import { formatScoreChange } from '../src/isometric/game-ui.js';
 import { createTakeoverEffects } from '../src/isometric/takeover-effects.js';
 import { Color, Scene } from 'three/webgpu';
 
-assert.equal(formatScoreChange(0), '+0');
+assert.equal(formatScoreChange(0), '', 'Contact without a conversion leaves the gain indicator empty');
+assert.equal(formatScoreChange(1), '+1');
 assert.equal(formatScoreChange(3), '+3');
 const weightedCounts = new Map();
 for (let sample = 0; sample < 1500; sample++) {

@@ -38,7 +38,7 @@ export function shiftHandSelection(selected, steps, count) {
 }
 
 export function formatScoreChange(count) {
-  return count >= 0 ? `+${count}` : `${count}`;
+  return count > 0 ? `+${count}` : '';
 }
 
 export function updateCelebrationHud(root, finished) {
@@ -46,7 +46,7 @@ export function updateCelebrationHud(root, finished) {
   if (!finished) return;
   root.querySelector('#aim-guide').setAttribute('hidden', '');
   root.querySelector('#reward-ember').hidden = true;
-  root.querySelectorAll('.fall-cue, .spark-flight').forEach(cue => cue.remove());
+  root.querySelectorAll('.spark-flight').forEach(spark => spark.remove());
 }
 
 // Both cues use the same bevel and burst, with one tile per letter or word.
@@ -151,12 +151,16 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
     <div class="shot-feedback" id="shot-feedback" aria-live="polite">
       <div class="gain" id="gain"></div>
       <div class="shot-bonuses">
-        <span class="shot-bonus takeover-bonus" id="takeover-bonus" hidden><span aria-hidden="true">✦</span> TAKEOVER! <b hidden></b></span>
-        <span class="shot-bonus knockout-bonus" id="knockout-bonus" hidden><span aria-hidden="true">↘</span> KNOCKOUT! <b hidden></b></span>
         <span class="shot-bonus big-hit-bonus" id="big-hit-bonus" hidden>BIG HIT! ${sparkBonus}</span>
         <span class="shot-bonus landing-bonus" id="landing-bonus" hidden>LANDED! ${sparkBonus}</span>
       </div>
       <span class="shot-bonus fire-unlocked" id="fire-unlocked-bonus" hidden><span aria-hidden="true">✧</span> CUBE IGNITED!</span>
+      <span class="knockout-cue" id="knockout-cue" hidden>
+        <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m3 3 5 4 5-4m-10 6 5 4 5-4"/>
+        </svg>
+        KNOCKOUT! <b hidden></b>
+      </span>
     </div>
     <div class="reward-ember" id="reward-ember" aria-hidden="true" hidden></div>
     <svg class="aim-guide" id="aim-guide" hidden aria-hidden="true"><path id="aim-path-halo" /><path id="aim-path" /><circle id="aim-end" r="3" /><g id="aim-impact" hidden><path id="aim-impact-halo" /><path id="aim-impact-ring" /><circle id="aim-impact-centre" r="3" /></g></svg>
@@ -226,7 +230,8 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
   const brightness = get('colour-brightness');
   const minimumSaturation = .3;
   let playerColours = { human: '#ffffff', computer: '#ffffff' };
-  const previousGain = new Map();
+  let previousGain;
+  let previousKnockouts = 0;
   let rewardOrigin;
   let handSignature = '';
   let handEnabled = false;
@@ -398,31 +403,43 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
   // Draw hue and saturation once. The slider scales the wheel’s brightness in CSS.
   paintWheel();
   fromHex(selected);
-  function updateBonus(id, visible, replay = false) {
+  function updateKnockout(count, reducedMotion) {
+    // A later hit replaces the message. Score and spark updates must not replay it.
+    if (count === previousKnockouts) return;
+    previousKnockouts = count;
+    const cue = get('knockout-cue');
+    cue.getAnimations().forEach(animation => animation.cancel());
+    cue.hidden = !count;
+    if (!count) return;
+    const multiplier = cue.querySelector('b');
+    multiplier.textContent = count > 1 ? `×${count}` : '';
+    multiplier.hidden = count < 2;
+    const animation = cue.animate({
+      opacity: [0, 1, 1, 0],
+      offset: [0, .12, .72, 1],
+      transform: reducedMotion ? [] : ['translateY(-5px)', 'translateY(0)', 'translateY(3px)', 'translateY(14px)'],
+    }, { duration: 1100, easing: 'ease-out', fill: 'forwards' });
+    animation.onfinish = () => { cue.hidden = true; };
+  }
+  function updateBonus(id, visible) {
     const badge = get(id);
-    if (badge.hidden === !visible && !(visible && replay)) return;
-    const repeated = !badge.hidden && visible;
+    if (badge.hidden === !visible) return;
     badge.hidden = !visible;
     if (visible && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       badge.getAnimations().forEach(animation => animation.cancel());
-      if (repeated) {
-        badge.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.12)', offset: .45 },
-          { transform: 'scale(1)' }], { duration: 220, easing: 'ease-out' });
-        return;
-      }
       badge.animate([{ transform: 'translateY(9px) scale(.75)', opacity: 0 },
         { transform: 'translateY(-2px) scale(1.06)', opacity: 1, offset: .7 },
         { transform: 'translateY(0) scale(1)', opacity: 1 }], { duration: 260, easing: 'ease-out' });
     }
   }
-  function renderFeedback(prefix, player, shot, active) {
-    const feedback = get(`${prefix}shot-feedback`);
-    const gain = get(`${prefix}gain`);
-    const gainText = active && (shot.shotContacted || shot.count > 0) ? formatScoreChange(shot.count) : '';
+  function renderFeedback(player, shot, active) {
+    const feedback = get('shot-feedback');
+    const gain = get('gain');
+    const gainText = active ? formatScoreChange(shot.count) : '';
     const gainKey = `${player}:${gainText}`;
     const colour = playerColours[player];
-    if (gainKey !== previousGain.get(prefix)) {
-      previousGain.set(prefix, gainKey);
+    if (gainKey !== previousGain) {
+      previousGain = gainKey;
       gain.textContent = gainText;
       feedback.style.setProperty('--gain-colour', colour);
       feedback.style.setProperty('--gain-ink', usesDarkInk(colour) ? '#111111' : '#ffffff');
@@ -435,17 +452,8 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
         ], { duration: 260, easing: 'ease-out' });
       }
     }
-    for (const [name, count] of [['takeover', shot.takeovers], ['knockout', shot.knockouts]]) {
-      const id = `${prefix}${name}-bonus`;
-      const multiplier = get(id).querySelector('b');
-      const text = count > 1 ? `×${count}` : '';
-      const changed = multiplier.textContent !== text;
-      if (changed) multiplier.textContent = text;
-      multiplier.hidden = !text;
-      updateBonus(id, active && count > 0, changed);
-    }
-    updateBonus(`${prefix}big-hit-bonus`, active && Boolean(shot.bigHit));
-    updateBonus(`${prefix}landing-bonus`, active && Boolean(shot.shotLanded));
+    updateBonus('big-hit-bonus', active && shot.bigHit);
+    updateBonus('landing-bonus', active && shot.shotLanded);
   }
   return {
     flySpark({ player, origin, duration, unused, bonuses, progress, canWrap }) {
@@ -455,19 +463,6 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
         origins.push({ x: badge.left + badge.width / 2, y: badge.top + badge.height / 2 });
       }
       flySpark(root, get(`${player}-fire-progress`), origins, playerColours[player], duration, progress, canWrap);
-    },
-    showFallCue(x, y, colour) {
-      const cue = document.createElement('span');
-      cue.className = 'fall-cue';
-      cue.setAttribute('aria-hidden', 'true');
-      cue.textContent = 'OOPS!';
-      cue.style.left = `${Math.max(42, Math.min(window.innerWidth - 42, x))}px`;
-      cue.style.top = `${Math.max(90, Math.min(window.innerHeight - 32, y))}px`;
-      cue.style.setProperty('--fall-colour', colour);
-      const existing = root.querySelectorAll('.fall-cue');
-      if (existing.length >= 8) existing[0].remove();
-      root.append(cue);
-      cue.addEventListener('animationend', () => cue.remove(), { once: true });
     },
     showAim(points, marker, colour = 'var(--your-colour)', launcherRadius = 0) {
       const line = get('aim-guide');
@@ -529,7 +524,8 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
         Array.from(get(`${side}-fire-pips`).children).forEach((pip, index) => pip.classList.toggle('filled', index < value));
       }
       const settling = phase === 'settling';
-      renderFeedback('', player, state, settling);
+      renderFeedback(player, state, settling);
+      updateKnockout(settling ? state.knockouts : 0, reducedMotion);
       updateBonus('fire-unlocked-bonus', settling && Boolean(reward));
       if (reward) get('reward-ember').style.setProperty('--ember-colour', playerColours[player]);
     },
