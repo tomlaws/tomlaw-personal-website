@@ -49,6 +49,20 @@ export function updateCelebrationHud(root, finished) {
   root.querySelectorAll('.fall-cue, .spark-flight').forEach(cue => cue.remove());
 }
 
+// Both cues use the same bevel and burst, with one tile per letter or word.
+function cueTitle(label) {
+  const tiles = label.includes(' ') ? label.split(' ') : [...label];
+  const burst = `<svg class="cue-burst" viewBox="0 0 64 100" fill="currentColor">
+    <rect x="16" y="10" width="14" height="14" rx="4" transform="rotate(-22 23 17)" />
+    <rect x="42" y="81" width="9" height="9" rx="2.5" transform="rotate(24 46 85)" />
+    <path d="M54 39 38 29M48 53 14 50M50 65 28 74" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round"/>
+  </svg>`;
+  return `<span class="screen-reader-only">${label}</span>
+    <div class="cue-title" aria-hidden="true">
+      ${burst}${tiles.map(tile => `<span class="cue-tile">${tile}</span>`).join('')}${burst}
+    </div>`;
+}
+
 export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
   onHandDragStart = () => true, onHandDragMove = () => {}, onHandDragEnd = () => {} }) {
   const root = document.createElement('div');
@@ -59,8 +73,8 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
       <div class="turn-status"><small class="round-label">ROUND</small><strong id="round-number">1</strong></div>
       <div class="player-group opponent"><div class="player-card opponent" id="computer-card"><strong id="computer-score">0</strong><span class="player-name">COMPUTER<small id="computer-hex"></small></span><span class="player-dot" id="computer-dot"></span><span class="screen-reader-only" id="computer-time" role="timer"></span><svg class="countdown-border" id="computer-countdown" aria-hidden="true" hidden><rect width="100%" height="100%" rx="16" pathLength="100" /></svg></div><div class="fire-progress" id="computer-fire-progress" role="progressbar" aria-label="Computer progress to a fire cube" aria-valuemin="0" aria-valuemax="${FIRE_COLOUR_THRESHOLD}" aria-valuenow="0"><div class="fire-progress-pips" id="computer-fire-pips" aria-hidden="true">${'<i></i>'.repeat(FIRE_COLOUR_THRESHOLD)}</div></div></div>
     </section>
-    <div class="turn-cue" id="match-start" role="status" style="--turn-cue-duration:${MATCH_INTRO_MS}ms" hidden><div class="turn-cue-title"><span>START</span></div></div>
-    <div class="turn-cue" id="turn-cue" role="status" aria-live="polite" hidden><div class="turn-cue-title"><span>YOUR</span> <strong>TURN!</strong></div></div>
+    <div class="turn-cue" id="match-start" role="status" style="--turn-cue-duration:${MATCH_INTRO_MS}ms" hidden>${cueTitle('START')}</div>
+    <div class="turn-cue" id="turn-cue" role="status" aria-live="polite" hidden>${cueTitle('YOUR TURN')}</div>
     <div class="shot-feedback" id="shot-feedback" aria-live="polite">
       <div class="gain" id="gain"></div>
       <div class="shot-bonuses"><span class="shot-bonus takeover-bonus" id="takeover-bonus" hidden><span aria-hidden="true">✦</span> TAKEOVER! <b hidden></b></span><span class="shot-bonus knockout-bonus" id="knockout-bonus" hidden><span aria-hidden="true">↘</span> KNOCKOUT! <b hidden></b></span><span class="shot-bonus big-hit-bonus" id="big-hit-bonus" hidden><span aria-hidden="true">✶</span> BIG HIT!</span><span class="shot-bonus spread-bonus" id="full-spread-bonus" hidden><span aria-hidden="true">✦</span> FULL SPREAD!</span><span class="shot-bonus landing-bonus" id="landing-bonus" hidden><span aria-hidden="true">◆</span> LANDED! <b>+1</b></span></div>
@@ -346,6 +360,7 @@ export function createGameUI({ onStart, onRestart, onSelectCube = () => {},
       get('human-hex').textContent = human.toUpperCase();
       get('computer-hex').textContent = computer.toUpperCase();
       root.style.setProperty('--computer-colour', computer);
+      root.style.setProperty('--computer-ink', usesDarkInk(computer) ? '#211b23' : '#fff');
     },
     update(state) {
       const { phase, player, round, remaining, scores, fireProgress, humanHand, selectedIndex, reward } = state;

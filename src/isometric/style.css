@@ -88,17 +88,95 @@ body::before {
 .turn-status .round-label { display: flex; align-items: center; gap: 6px; color: #bfc0c7; font: 700 9px/1 ui-monospace, monospace; letter-spacing: .16em; white-space: nowrap; }
 .turn-status .round-label::before, .turn-status .round-label::after { content: ''; width: 4px; height: 4px; border-radius: 1px; background: #bfc0c7; opacity: .6; transform: rotate(45deg); }
 .turn-status strong { display: inline-flex; color: #fff; font: 700 36px/1 'Cube Fredoka', system-ui, sans-serif; font-variant-numeric: tabular-nums; text-shadow: 0 2px 12px #ffffff24; }
-.turn-cue { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; overflow: hidden; pointer-events: none; animation: turn-cue-life var(--turn-cue-duration, 1500ms) ease both; }
-.turn-cue::before { content: ''; position: absolute; width: min(105vw, 850px); height: clamp(200px, 42vw, 370px); background: radial-gradient(ellipse, color-mix(in srgb, var(--your-colour) 30%, #111114ed) 0%, #101014b8 35%, transparent 72%); }
-.turn-cue-title { position: relative; color: #fff; font: 700 clamp(54px, 12vw, 118px)/.95 'Cube Fredoka', system-ui, sans-serif; letter-spacing: -.05em; white-space: nowrap; -webkit-text-stroke: 1px #10101488; text-shadow: 0 5px 0 #0008, 0 0 32px color-mix(in srgb, var(--your-colour) 65%, transparent); animation: turn-cue-pop var(--turn-cue-duration, 1500ms) cubic-bezier(.2,.8,.2,1) both; }
-.turn-cue-title span { color: var(--your-colour); }
-.turn-cue-title strong { font: inherit; }
-.turn-cue-title::before, .turn-cue-title::after { position: absolute; color: var(--your-colour); font-size: .22em; line-height: 1; -webkit-text-stroke: 0; text-shadow: 0 0 15px var(--your-colour); content: '✦'; }
-.turn-cue-title::before { top: -.65em; left: .35em; }
-.turn-cue-title::after { right: .2em; bottom: -.55em; font-size: .16em; }
-@keyframes turn-cue-life { 0% { opacity: 0; } 16%, 75% { opacity: 1; } 100% { opacity: 0; } }
-@keyframes turn-cue-pop { 0% { transform: scale(.7) rotate(-3deg); } 24% { transform: scale(1.06) rotate(1deg); } 45%, 100% { transform: scale(1) rotate(0); } }
-@media (prefers-reduced-motion: reduce) { .turn-cue { animation-name: turn-cue-fade; } .turn-cue-title { animation: none; } @keyframes turn-cue-fade { 0%, 75% { opacity: 1; } 100% { opacity: 0; } } }
+
+/* Float in the gap between the scoreboard and the pile. */
+.turn-cue {
+  --cue-height: min(10vw, 8dvh, 76px);
+  --right-colour: var(--computer-colour);
+  position: absolute;
+  z-index: 4;
+  top: max(calc(var(--safe-top) + 125px + var(--cue-height) * .84), 24%);
+  left: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  font: 700 var(--cue-height)/1 'Cube Fredoka', system-ui, sans-serif;
+  animation: cue-life var(--turn-cue-duration, 1250ms) ease both;
+}
+.cue-title { display: flex; align-items: center; gap: .115em; white-space: nowrap; }
+.cue-tile {
+  --face: #f1f5fa;
+  --depth: color-mix(in srgb, var(--face) 58%, #19222d);
+  display: grid;
+  place-items: center;
+  width: 1.2em;
+  height: 1.18em;
+  color: #1a1e26;
+  border-radius: .26em;
+  background: linear-gradient(155deg, #ffffff3d, transparent 55%, #0000000a), var(--face);
+  box-shadow: inset 0 .035em .035em #ffffff80, inset 0 -.035em .045em #0001,
+    0 .12em var(--depth), 0 .16em .05em #0a0d1180, 0 .24em .3em #0005;
+  text-shadow: 0 .025em #ffffff38;
+  animation: tile-land 340ms cubic-bezier(.24,.66,.25,1) backwards;
+}
+.cue-tile:first-of-type { --face: var(--your-colour); color: var(--button-text); }
+#match-start .cue-tile:nth-of-type(1) { transform: translateY(.18em) rotate(-10deg); }
+#match-start .cue-tile:nth-of-type(2) { transform: rotate(-5deg); animation-delay: 40ms; }
+#match-start .cue-tile:nth-of-type(3) { transform: translateY(-.07em); animation-delay: 80ms; }
+#match-start .cue-tile:nth-of-type(4) { transform: rotate(5deg); animation-delay: 120ms; }
+#match-start .cue-tile:nth-of-type(5) {
+  --face: var(--computer-colour);
+  color: var(--computer-ink);
+  transform: translateY(.18em) rotate(10deg);
+  animation-delay: 160ms;
+}
+.cue-burst {
+  width: .79em;
+  color: color-mix(in srgb, var(--your-colour) 82%, white);
+  animation: cue-burst 420ms ease-out 160ms backwards;
+}
+.cue-burst:last-child { transform: scaleX(-1); color: color-mix(in srgb, var(--right-colour) 82%, white); }
+#turn-cue { --cue-height: min(7.5vw, 5.3dvh, 44px); --right-colour: var(--your-colour); }
+#turn-cue .cue-title { gap: .17em; }
+#turn-cue .cue-tile {
+  width: auto;
+  height: 1.45em;
+  padding: 0 .36em;
+  border-radius: .35em;
+  transform: rotate(-3deg);
+}
+#turn-cue .cue-tile:last-of-type { transform: rotate(3deg); animation-delay: 60ms; }
+@keyframes cue-life {
+  0% { opacity: 0; }
+  10%, 78% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes tile-land {
+  from { translate: 0 -.65em; scale: .75; opacity: 0; }
+  55% { translate: 0 .1em; scale: 1.04 .94; opacity: 1; }
+  78% { translate: 0 -.06em; scale: .99 1.04; }
+  to { translate: 0 0; scale: 1; }
+}
+@keyframes cue-burst {
+  from { scale: .15; opacity: 0; }
+  55% { scale: 1.15; opacity: 1; }
+  to { scale: 1; }
+}
+@media (max-width: 600px) {
+  .turn-cue { top: max(calc(var(--safe-top) + 104px + var(--cue-height)), 29%); }
+}
+/* In short landscape views the pile reaches the scoreboard. Use the
+   empty space on the player's side while the throw is live. */
+@media (max-height: 560px) and (min-aspect-ratio: 3/2) {
+  #turn-cue {
+    --cue-height: min(5.3dvh, 4vw);
+    left: calc(25% - 7dvh + var(--safe-left) / 2);
+    top: max(42%, calc(var(--safe-top) + 125px + var(--cue-height)));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cue-tile, .cue-burst { animation: none; }
+}
+
 .shot-feedback { position: absolute; top: 29%; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 12px; width: max-content; max-width: calc(100% - 24px); }
 .gain { position: relative; transform: rotate(-3deg); padding: .18em .5em .2em; border: 2px solid rgba(255,255,255,.65); border-radius: .42em; background: var(--gain-colour); color: var(--gain-ink); box-shadow: 0 7px 0 rgba(0,0,0,.24), 0 8px 30px var(--gain-colour); font-family: 'Cube Fredoka', system-ui, sans-serif; font-size: clamp(32px, 6vw, 52px); font-weight: 700; line-height: 1; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
 .gain:empty { display: none; }
